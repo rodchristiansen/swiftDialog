@@ -2,19 +2,20 @@
 import PackageDescription
 
 // Managed Notifications Dialog: the Prefs / Run / Logs window for swiftDialog.
-// It stands apart from dialog.xcodeproj and runs the installed `dialog` command
-// as the signed-in user, so it needs no privileged helper.
+// The Managed app includes the CLI launcher. The renderer runs as the signed-in user.
 let package = Package(
     name: "ManagedNotificationsDialog",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "ManagedNotificationsDialogApp", targets: ["ManagedNotificationsDialogApp"])
+        .executable(name: "managednotificationsdialog", targets: ["ManagedNotificationsDialogApp"])
     ],
+    dependencies: [.package(name: "DialogLauncher", path: "..")],
     targets: [
         .executableTarget(
             name: "ManagedNotificationsDialogApp",
+            dependencies: [.product(name: "DialogCLI", package: "DialogLauncher")],
             path: "Sources/ManagedNotificationsDialogApp"
         ),
         .testTarget(

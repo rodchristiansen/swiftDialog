@@ -250,14 +250,14 @@ func processCLOptionValues() -> JSON {
     // also records whether an argument is present or not
     writeLog("Checking command line options for arguments")
     // if argument count is < 2 print help and exit
-    if CommandLine.arguments.count < 2 {
+    if dialogRendererArguments.count < 2 {
         SDHelp(arguments: appArguments).printHelpShort()
         //if !appvars.quitAfterProcessingNotifications {
         //    quitDialog(exitCode: 0)
         //}
     }
-    writeLog("Argument count: \(CommandLine.arguments.count)", logLevel: .debug)
-    for argument in CommandLine.arguments {
+    writeLog("Argument count: \(dialogRendererArguments.count)", logLevel: .debug)
+    for argument in dialogRendererArguments {
         writeLog("Using argument: \(argument)", logLevel: .debug)
     }
     // Parse the JSON once here and hand it back to the caller so processCLOptions

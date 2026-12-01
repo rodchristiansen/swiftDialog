@@ -205,6 +205,19 @@
 		E60A5542B491A3CE58D101EF /* NotifierSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCC2439A2F6AB9F100F659CF /* NotifierSystem.swift */; };
 		E6C55B960E864B6E5B688D82 /* NotifierArguments.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCC2439C2F6AB9FD00F659CF /* NotifierArguments.swift */; };
 		EC37D9506D20F5EAC5BF93F7 /* CommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BDE4BF480BF94A4F02C1F64 /* CommandRouter.swift */; };
+		77AEB07F5523BC355F9094AD /* ManagedNotificationsDialogApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25F7D94D6E2E6D7D0A250234 /* ManagedNotificationsDialogApp.swift */; };
+		78178C9A1F066746F28A2829 /* DialogPreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3FCC1FE69D0854B5A86DB1 /* DialogPreset.swift */; };
+		351BF02EC09A1517BD6C2502 /* DialogRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0CBE0D68352C54A0FB87AD1 /* DialogRunner.swift */; };
+		0D13467654E49974E1EE5CAF /* DialogSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABEC68CA4BA31C2273E9F87 /* DialogSettings.swift */; };
+		42C0C3FDBA40728796011F71 /* LineLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E59FAAC84D526B242915DFA1 /* LineLevel.swift */; };
+		59E7FEAA0C46F0CB924FEC58 /* LogSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518FFA3742753F5178C8085D /* LogSessionStore.swift */; };
+		743F20EA5228C97BA3FB066F /* ConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F2837BF249C549E3ADB91A4 /* ConsoleView.swift */; };
+		5D09E863C724E16AD74BB19B /* ManagedNotificationsContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5254FCA0DE8F707BE23FFA /* ManagedNotificationsContentView.swift */; };
+		7C5CCD68795D21340D0DEBBC /* LogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62FA237E61D6040F42D4D4D /* LogView.swift */; };
+		DB71A224B25B753E6B2EF2C0 /* RunView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A888F48108BFC44032C4BE7 /* RunView.swift */; };
+		AC68FC0D9684FAB2998103A8 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E048FD54021DBF8E06C31F5 /* SettingsView.swift */; };
+		5F72C4D9A20EEE1700363854 /* dialogcli.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC72EBA12E1BE43400CF0DA1 /* dialogcli.swift */; };
+		807A39A5073408E97F1F55CF /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 417DEF1C2E7ACCB600CAB132 /* ArgumentParser */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -282,7 +295,7 @@
 		0CE10D7A467C4741B8ED3C59 /* ResolvedPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResolvedPalette.swift; sourceTree = "<group>"; };
 		2810AAF9ED2F802F95999029 /* PresetPhaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetPhaseViews.swift; sourceTree = "<group>"; };
 		3DE18B81A96CFA5B6B75F255 /* Dialog Banner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Dialog Banner.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		41110A2725F9E79E008171D2 /* License.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = License.swift; sourceTree = "<group>"; };
+		41110A2725F9E79E008171D2 /* License.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = dialogcli/License.swift; sourceTree = SOURCE_ROOT; };
 		41132F832F3CA018006BECA2 /* Markdown+Addittions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Markdown+Addittions.swift"; sourceTree = "<group>"; };
 		4114E1E827153FEE00388274 /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
 		4114E1EA27154B2200388274 /* VideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoView.swift; sourceTree = "<group>"; };
@@ -483,6 +496,17 @@
 		E7D7BDEBE83A4272AD647901 /* CarouselStepViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarouselStepViews.swift; sourceTree = "<group>"; };
 		F2E1D0C9B8A7F6E5D4C3B2A1 /* BentoStepViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BentoStepViews.swift; sourceTree = "<group>"; };
 		F9F647DDE9CB42EBA9D931B9 /* FileSystemCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSystemCache.swift; sourceTree = "<group>"; };
+		25F7D94D6E2E6D7D0A250234 /* ManagedNotificationsDialogApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/ManagedNotificationsDialogApp.swift"; sourceTree = SOURCE_ROOT; };
+		8D3FCC1FE69D0854B5A86DB1 /* DialogPreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Services/DialogPreset.swift"; sourceTree = SOURCE_ROOT; };
+		E0CBE0D68352C54A0FB87AD1 /* DialogRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Services/DialogRunner.swift"; sourceTree = SOURCE_ROOT; };
+		DABEC68CA4BA31C2273E9F87 /* DialogSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Services/DialogSettings.swift"; sourceTree = SOURCE_ROOT; };
+		E59FAAC84D526B242915DFA1 /* LineLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Services/LineLevel.swift"; sourceTree = SOURCE_ROOT; };
+		518FFA3742753F5178C8085D /* LogSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Services/LogSessionStore.swift"; sourceTree = SOURCE_ROOT; };
+		5F2837BF249C549E3ADB91A4 /* ConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Views/ConsoleView.swift"; sourceTree = SOURCE_ROOT; };
+		0F5254FCA0DE8F707BE23FFA /* ManagedNotificationsContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Views/ManagedNotificationsContentView.swift"; sourceTree = SOURCE_ROOT; };
+		D62FA237E61D6040F42D4D4D /* LogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Views/LogView.swift"; sourceTree = SOURCE_ROOT; };
+		5A888F48108BFC44032C4BE7 /* RunView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Views/RunView.swift"; sourceTree = SOURCE_ROOT; };
+		1E048FD54021DBF8E06C31F5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManagedNotificationsDialog/Sources/ManagedNotificationsDialogApp/Views/SettingsView.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -498,6 +522,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				807A39A5073408E97F1F55CF /* ArgumentParser in Frameworks */,
 				41132F822F3C7847006BECA2 /* Textual in Frameworks */,
 				41BD41C52EA1FAF500DA7124 /* SDWebImageSwiftUI in Frameworks */,
 				41005AAA27CEF8250065F323 /* AVKit.framework in Frameworks */,
@@ -612,6 +637,17 @@
 				CC21905B2A7BD4C300269525 /* Updatable Content */,
 				41C8259825F99AF90042DC50 /* Views */,
 				4154C30C25F782E900A3D373 /* extras */,
+				25F7D94D6E2E6D7D0A250234 /* ManagedNotificationsDialogApp.swift */,
+				8D3FCC1FE69D0854B5A86DB1 /* DialogPreset.swift */,
+				E0CBE0D68352C54A0FB87AD1 /* DialogRunner.swift */,
+				DABEC68CA4BA31C2273E9F87 /* DialogSettings.swift */,
+				E59FAAC84D526B242915DFA1 /* LineLevel.swift */,
+				518FFA3742753F5178C8085D /* LogSessionStore.swift */,
+				5F2837BF249C549E3ADB91A4 /* ConsoleView.swift */,
+				0F5254FCA0DE8F707BE23FFA /* ManagedNotificationsContentView.swift */,
+				D62FA237E61D6040F42D4D4D /* LogView.swift */,
+				5A888F48108BFC44032C4BE7 /* RunView.swift */,
+				1E048FD54021DBF8E06C31F5 /* SettingsView.swift */,
 				4154C2DD25F76BDB00A3D373 /* dialogApp.swift */,
 				4154C2E125F76BDC00A3D373 /* Assets.xcassets */,
 				4154C2E625F76BDC00A3D373 /* Info.plist */,
@@ -1004,6 +1040,7 @@
 				41005AA827CEF81A0065F323 /* SwiftyJSON */,
 				41A5A6A328E5468100BD3D5E /* WebViewKit */,
 				41BD41C42EA1FAF500DA7124 /* SDWebImageSwiftUI */,
+				417DEF1C2E7ACCB600CAB132 /* ArgumentParser */,
 				41132F812F3C7847006BECA2 /* Textual */,
 			);
 			productName = dialog;
@@ -1362,6 +1399,18 @@
 				CC21904B2A7B994A00269525 /* Preferences.swift in Sources */,
 				41110A2825F9E79E008171D2 /* License.swift in Sources */,
 				411FC34628E2DDFD003EA2C2 /* Notifications.swift in Sources */,
+				77AEB07F5523BC355F9094AD /* ManagedNotificationsDialogApp.swift in Sources */,
+				78178C9A1F066746F28A2829 /* DialogPreset.swift in Sources */,
+				351BF02EC09A1517BD6C2502 /* DialogRunner.swift in Sources */,
+				0D13467654E49974E1EE5CAF /* DialogSettings.swift in Sources */,
+				42C0C3FDBA40728796011F71 /* LineLevel.swift in Sources */,
+				59E7FEAA0C46F0CB924FEC58 /* LogSessionStore.swift in Sources */,
+				743F20EA5228C97BA3FB066F /* ConsoleView.swift in Sources */,
+				5D09E863C724E16AD74BB19B /* ManagedNotificationsContentView.swift in Sources */,
+				7C5CCD68795D21340D0DEBBC /* LogView.swift in Sources */,
+				DB71A224B25B753E6B2EF2C0 /* RunView.swift in Sources */,
+				AC68FC0D9684FAB2998103A8 /* SettingsView.swift in Sources */,
+				5F72C4D9A20EEE1700363854 /* dialogcli.swift in Sources */,
 				4154C2DE25F76BDB00A3D373 /* dialogApp.swift in Sources */,
 				BA2727CD2F22F1350027C4BD /* ComplianceComponents.swift in Sources */,
 				BA2727CE2F22F1350027C4BD /* StatusComponents.swift in Sources */,
@@ -1732,7 +1781,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = au.csiro.dialog;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG TEXTUAL_ENABLE_TEXT_SELECTION";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG TEXTUAL_ENABLE_TEXT_SELECTION DIALOG_RENDERER_TARGET";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -1765,7 +1814,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = au.csiro.dialog;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = TEXTUAL_ENABLE_TEXT_SELECTION;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "TEXTUAL_ENABLE_TEXT_SELECTION DIALOG_RENDERER_TARGET";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

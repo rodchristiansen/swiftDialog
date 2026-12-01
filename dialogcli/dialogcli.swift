@@ -28,7 +28,27 @@ private func argPresent(_ flag: String, in args: [String]) -> Bool {
     args.contains(flag)
 }
 
+#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
+func managedNotificationStyle(_ style: String) -> String {
+    switch style {
+    case "banner": return "pseudo-banner"
+    case "alert": return "pseudo-alert"
+    default: return style
+    }
+}
+#endif
+
+#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
+public enum ManagedDialogCLI {
+    public static func run(arguments: [String]) {
+        DialogLauncher.main(arguments)
+    }
+}
+#endif
+
+#if !MANAGED_DIALOG_LAUNCHER && !DIALOG_RENDERER_TARGET
 @main
+#endif
 struct DialogLauncher: ParsableCommand {
     static let process = Process()
     
@@ -60,20 +80,28 @@ struct DialogLauncher: ParsableCommand {
         //fputs("my pid \(myPid)\n", stderr)
 
         // --- Notification routing ---
-        // When --notification AND --style are both present, delegate to the appropriate
-        // helper bundle embedded inside Dialog.app/Contents/Helpers/.
-        // If --style is absent, fall through to the main Dialog binary which handles
-        // notifications via the main app bundle ID (legacy path, preserved for backwards
-        // compatibility with existing MDM notification-settings profiles).
+        // Explicit notification styles use the managed app's pseudo renderer
+        // in the unified build, or the upstream helpers in the legacy build.
         let notificationStyle = argValue("--style", in: passthroughArgs)?.lowercased()
-        if argPresent("--notification", in: passthroughArgs) && notificationStyle != nil {
-            let style = notificationStyle!
+        if argPresent("--notification", in: passthroughArgs), let notificationStyle {
+#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
+            let style = managedNotificationStyle(notificationStyle)
+#else
+            let style = notificationStyle
+#endif
 
             // Pseudo notification styles are self-contained — launch the app
             // in the background and exit immediately. No need to capture output
             // or return codes; button actions are handled internally.
             if style.hasPrefix("pseudo") {
-                guard let appBundle = findAppBundlePath() else {
+#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
+                let rendererBundle = enclosingAppBundle()
+                let rendererRole = ["--render"]
+#else
+                let rendererBundle = findAppBundlePath()
+                let rendererRole: [String] = []
+#endif
+                guard let appBundle = rendererBundle else {
                     fputs("ERROR: Could not locate app bundle\n", stderr)
                     throw ExitCode(255)
                 }
@@ -84,10 +112,26 @@ struct DialogLauncher: ParsableCommand {
                 let pseudoArgs = reorderArguments(filteredPseudoArgs)
 
                 var openArgs = ["-n", "-g", appBundle.path, "--args"]
-                openArgs.append(contentsOf: pseudoArgs)
+                openArgs.append(contentsOf: rendererRole + pseudoArgs)
+#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
+                let result: CommandResult
+                if getuid() == 0 {
+                    let (user, uid) = getConsoleUserInfo()
+                    guard uid != 0, user != "loginwindow", !user.isEmpty else {
+                        fputs("ERROR: No logged-in user for a managed notification.\n", stderr)
+                        throw ExitCode(1)
+                    }
+                    result = runAsUser(uid: uid, user: user, binary: "/usr/bin/open", args: openArgs)
+                } else {
+                    result = runCommand(binary: "/usr/bin/open", args: openArgs)
+                }
+                fputs(result.stderr, stderr)
+                throw ExitCode(result.status)
+#else
                 launchInBackground(binary: "/usr/bin/open", args: openArgs)
 
                 throw ExitCode(0)
+#endif
             } else {
 
             let helperName: String
@@ -133,21 +177,9 @@ struct DialogLauncher: ParsableCommand {
         }
         // --- End notification routing ---
 
-        // Define default paths and binary locations
         let defaultCommandFile = "/var/tmp/dialog.log"
-        let dialogAppPath = "/Library/Application Support/Dialog/Dialog.app"
-        var dialogBinary = "\(dialogAppPath)/Contents/MacOS/Dialog"
-        
-        // Try to locate the actual app bundle path
-        if let appBundle = findAppBundlePath() {
-            //fputs("App bundle located at: \(appBundle.path)\n", stderr)
-            // extract the app folder name, excluding .app
-            let appName = URL(fileURLWithPath: appBundle.path).deletingPathExtension().lastPathComponent
-            dialogBinary = "\(appBundle.path)/Contents/MacOS/\(appName)"
-            //fputs("dialog binary should be at \(dialogBinary)\n", stderr)
-        } else {
-            fputs("Could not locate app bundle.\n", stderr)
-        }
+        let renderer = windowRenderer(notification: argPresent("--notification", in: passthroughArgs))
+        let dialogBinary = renderer.binary
 
         // --- Info-and-exit fast paths ---
         // Handle --version/--licence/--coffee here (all exit 0), producing byte-identical
@@ -201,7 +233,7 @@ struct DialogLauncher: ParsableCommand {
             // create /usr/local/bin/dialog symlink
             let symlinkPath = URL(fileURLWithPath: "\(localBinPath)/dialog")
             // get path to self
-            let pathToSelf = URL(fileURLWithPath: CommandLine.arguments[0])
+            let pathToSelf = URL(fileURLWithPath: resolvedExecutablePath())
             
             if FileManager.default.fileExists(atPath: symlinkPath.path()) {
                 try? FileManager.default.removeItem(atPath: symlinkPath.path())
@@ -261,7 +293,7 @@ struct DialogLauncher: ParsableCommand {
         let filteredArgs = passthroughArgs.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         
         // Re-order arguments
-        let reorderedArgs = ["--pid", "\(myPid)", "--commandfile", "\(commandFilePath)"]+reorderArguments(filteredArgs)
+        let reorderedArgs = renderer.arguments + ["--pid", "\(myPid)", "--commandfile", "\(commandFilePath)"]+reorderArguments(filteredArgs)
 
         // If at loginwindow (root user with --loginwindow flag), run Dialog directly as root
         if hasLoginwindowFlag && userUID == 0 {
@@ -292,6 +324,32 @@ struct DialogLauncher: ParsableCommand {
             throw ExitCode(result.status)
         }
     }
+
+    private func windowRenderer(notification: Bool) -> (binary: String, arguments: [String]) {
+#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
+        // Explicit banner and alert styles have already routed to the managed
+        // renderer above. The managed policy can migrate native
+        // notifications without a style to the current executable.
+        if !notification || useManagedNativeNotifications() {
+            return (resolvedExecutablePath(), ["--render"])
+        }
+#endif
+        if let bundle = findAppBundlePath() {
+            let appName = bundle.deletingPathExtension().lastPathComponent
+            return (bundle.appendingPathComponent("Contents/MacOS/\(appName)").path, [])
+        }
+        fputs("Could not locate app bundle.\n", stderr)
+        return ("/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog", [])
+    }
+
+#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
+    private func useManagedNativeNotifications() -> Bool {
+        let domain = "au.csiro.dialog" as CFString
+        let setting = "UseManagedNativeNotifications" as CFString
+        guard CFPreferencesAppValueIsForced(setting, domain) else { return false }
+        return (CFPreferencesCopyAppValue(setting, domain) as? Bool) == true
+    }
+#endif
 
     // Helper function to get the current console user and UID
     func getConsoleUserInfo() -> (username: String, userID: UInt32) {
@@ -456,9 +514,18 @@ struct DialogLauncher: ParsableCommand {
     }
     
     func findAppBundlePath() -> URL? {
-        let exeURL = URL(fileURLWithPath: resolvedExecutablePath())
-        var current = exeURL
+#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
+        // Keep the renderer and the native notification identities at their
+        // installed location while the CLI entry point moves to the Managed app.
+        let renderer = URL(fileURLWithPath: "/Library/Application Support/Dialog/Dialog.app", isDirectory: true)
+        return FileManager.default.fileExists(atPath: renderer.path) ? renderer : nil
+#else
+        return enclosingAppBundle()
+#endif
+    }
 
+    private func enclosingAppBundle() -> URL? {
+        var current = URL(fileURLWithPath: resolvedExecutablePath())
         while current.path != "/" {
             if current.pathExtension == "app" {
                 return current

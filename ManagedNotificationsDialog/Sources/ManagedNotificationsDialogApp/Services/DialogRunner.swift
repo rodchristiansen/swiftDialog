@@ -36,8 +36,16 @@ final class DialogRunner {
         outputLines.last { $0.level == .info || $0.level == .header }?.text
     }
 
+    private var executable: String {
+#if UNIFIED_MANAGED_DIALOG
+        Bundle.main.executableURL?.path ?? DialogConstants.commandPath
+#else
+        DialogConstants.commandPath
+#endif
+    }
+
     var commandInstalled: Bool {
-        FileManager.default.isExecutableFile(atPath: DialogConstants.commandPath)
+        FileManager.default.isExecutableFile(atPath: executable)
     }
 
     /// Shows `preset`. `authorisationKey` is passed to dialog through its
@@ -50,7 +58,7 @@ final class DialogRunner {
         stoppedByUser = false
 
         guard commandInstalled else {
-            append("ERROR: \(DialogConstants.commandPath) is not installed")
+            append("ERROR: \(executable) is not installed")
             lastExitCode = 127
             lastOutcome = .failed(127)
             return
@@ -76,7 +84,7 @@ final class DialogRunner {
         }
 
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: DialogConstants.commandPath)
+        task.executableURL = URL(fileURLWithPath: executable)
         task.arguments = preset.arguments(commandFile: commandFile?.path)
         var environment = ProcessInfo.processInfo.environment
         environment.removeValue(forKey: "DIALOG_AUTH_KEY")

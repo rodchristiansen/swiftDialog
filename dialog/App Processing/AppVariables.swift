@@ -174,6 +174,7 @@ struct AppVariables {
 
     var isProcessingNotification        = false
     var isPseudoNotificationMode        = false
+    var isManagedNativeNotificationMode = false
     var noargs                          = false
 
     var quitKeyCharacter                = String("q")
