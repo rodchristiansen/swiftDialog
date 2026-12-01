@@ -561,7 +561,7 @@ class BackgroundTimer {
 
 var dialogIsAuthorised: Bool {
     // Check if an auth key is present and verify
-    if !dialogAuthorisationKey().isEmpty && CommandLine.arguments.count > 2 {
+    if !dialogAuthorisationKey().isEmpty && dialogRendererArguments.count > 2 {
         writeLog("Auth key is required", logLevel: .debug)
         var authKey: String = ""
         if !appArguments.authkey.value.isEmpty {

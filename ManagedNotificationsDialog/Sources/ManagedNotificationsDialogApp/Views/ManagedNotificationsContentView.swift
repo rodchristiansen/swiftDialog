@@ -1,5 +1,5 @@
 //
-//  ContentView.swift
+//  ManagedNotificationsContentView.swift
 //  Managed Notifications Dialog
 //
 //  Main window with three tabs: Prefs, Run, and Logs.
@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-struct ContentView: View {
+struct ManagedNotificationsContentView: View {
     @Environment(DialogRunner.self) private var runner
     @State private var selectedTab: ContentTab = .prefs
 

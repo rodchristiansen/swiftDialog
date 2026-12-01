@@ -11,7 +11,7 @@ import Foundation
 func CLOptionMultiOptions(optionName: String) -> Array<String> {
     // return an array that contains all the values passed in for a repeatable option
     var optionsArray: Array = [String]()
-    let CLArguments = CommandLine.arguments
+    let CLArguments = dialogRendererArguments
     for (argIndex, argument) in CLArguments.enumerated() {
         if argument == "--\(optionName)" {
             // The value is the next token. Treat it as empty if the option is the
@@ -39,7 +39,7 @@ func CLOptionMultiOptions(optionName: String) -> Array<String> {
 func CLOptionText(optionName: CommandlineArgument, defaultValue: String? = "") -> String {
     // Determine if argument is present.
     var CLOptionTextValue = ""
-    let CLArguments = CommandLine.arguments
+    let CLArguments = dialogRendererArguments
 
     if let commandIndex = [CLArguments.firstIndex(of: "--\(optionName.long)"), CLArguments.firstIndex(of: "-\(optionName.short)")].compactMap({$0}).first {
         // Get next index and ensure it's not out of bounds.
@@ -70,7 +70,7 @@ func CLOptionText(optionName: CommandlineArgument, defaultValue: String? = "") -
 func CLOptionPresent(optionName: CommandlineArgument) -> Bool {
     // Determine if option is present.
     var optionPresent = false
-    let CLArguments = CommandLine.arguments
+    let CLArguments = dialogRendererArguments
     if let commandIndex = [CLArguments.firstIndex(of: "--\(optionName.long)"), CLArguments.firstIndex(of: "-\(optionName.short)")].compactMap({$0}).first {
         if commandIndex > 0 {
             optionPresent = true

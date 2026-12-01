@@ -11,6 +11,17 @@ import UserNotifications
 
 import SystemConfiguration
 
+var dialogRendererArguments: [String] {
+    let arguments = CommandLine.arguments
+#if UNIFIED_MANAGED_DIALOG
+    let options = arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
+    if options.first == "--render" {
+        return Array(arguments.prefix(1)) + options.dropFirst()
+    }
+#endif
+    return arguments
+}
+
 var background = BlurWindowController()
 
 // AppDelegate for window and lifecycle management
@@ -46,7 +57,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     func applicationDidFinishLaunching(_ notification: Notification) {
 
         // Pseudo notification mode: hide main window, suppress dock icon, keep app alive.
-        if appvars.isPseudoNotificationMode {
+        if appvars.isPseudoNotificationMode || appvars.isManagedNativeNotificationMode {
             NSApp.setActivationPolicy(.accessory)
             if let window = NSApplication.shared.windows.first {
                 window.orderOut(nil)
@@ -126,7 +137,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                         respectDock: appArguments.forceOnTop.present)
 
             // order to the front
-            activateDialog(appArguments.notificationStyle.value.contains("pseudo"))
+            activateDialog(appvars.isPseudoNotificationMode)
 
             // show Dock icon
             NSApp.setActivationPolicy((appArguments.showDockIcon.present || appArguments.dockIcon.present || appArguments.constructionKit.present) ? .regular : .accessory)
@@ -181,11 +192,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
             // Keep alive for pseudo notifications — they use an NSPanel, not a window.
-            return !appvars.isPseudoNotificationMode
+            return !appvars.isPseudoNotificationMode && !appvars.isManagedNativeNotificationMode
         }
 }
 
 @main
+struct DialogProcessEntry {
+    @MainActor
+    static func main() {
+#if UNIFIED_MANAGED_DIALOG
+        let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
+        if arguments.first == "--render" {
+            dialogApp.main()
+        } else if arguments.isEmpty && URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent != "dialog" {
+            ManagedNotificationsDialogApp.main()
+        } else {
+            ManagedDialogCLI.run(arguments: arguments)
+        }
+#else
+        dialogApp.main()
+#endif
+    }
+}
+
 struct dialogApp: App {
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -219,7 +248,7 @@ struct dialogApp: App {
 
         appvars.debugMode = CLOptionPresent(optionName: appArguments.debug)
 
-        if CommandLine.arguments.count <= 1 {
+        if dialogRendererArguments.count <= 1 {
             appvars.noargs = true
         }
 
@@ -241,7 +270,8 @@ struct dialogApp: App {
         // Legacy notification path: --notification without --style routes through the main app bundle.
         // This preserves compatibility with existing MDM notification-settings profiles.
         // Deprecated: use --style banner or --style alert with dialogcli for new deployments.
-        if !(appArguments.setAppIcon.present ||
+        let managedNative = Bundle.main.bundleIdentifier == "au.csiro.dialog.gui" && appArguments.notification.present
+        if !managedNative && !(appArguments.setAppIcon.present ||
              appArguments.getVersion.present ||
              appArguments.buyCoffee.present ||
              appArguments.helpOption.present ||
@@ -256,8 +286,13 @@ struct dialogApp: App {
         // Pseudo notification path returns false but sets isPseudoNotificationMode,
         // keeping the app alive for the custom notification window.
         if checkForDialogNotificationMode(appArguments) {
-            writeLog("Notification sent via legacy path (main app bundle)")
+            writeLog("Notification command submitted via main app bundle")
             quitDialog(exitCode: 0)
+        }
+
+        if appvars.isManagedNativeNotificationMode {
+            observedData = DialogUpdatableContent.shared
+            return
         }
 
         // For pseudo notifications, minimize the main window footprint
@@ -319,7 +354,7 @@ struct dialogApp: App {
         } else {
             // bring to front on launch
             writeLog("Activating", logLevel: .debug)
-            activateDialog(appArguments.notificationStyle.value.contains("pseudo"))
+            activateDialog(appvars.isPseudoNotificationMode)
             writeLog("Activated", logLevel: .debug)
         }
 
@@ -334,7 +369,7 @@ struct dialogApp: App {
     var body: some Scene {
 
         WindowGroup {
-            if appvars.isPseudoNotificationMode {
+            if appvars.isPseudoNotificationMode || appvars.isManagedNativeNotificationMode {
                 // Pseudo notification mode — hide the main window entirely.
                 // The notification is rendered in its own NSPanel.
                 Color.clear

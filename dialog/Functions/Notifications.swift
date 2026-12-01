@@ -41,7 +41,11 @@ func checkForDialogNotificationMode(_ arguments: CommandLineArguments) -> Bool {
         // Triggered by: --notification --style pseudo
         // Check pseudo style FIRST so --remove routes to distributed notification IPC
         // instead of the legacy UNUserNotification removal path.
+#if UNIFIED_MANAGED_DIALOG
+        let styleLower = managedNotificationStyle(arguments.notificationStyle.value.lowercased())
+#else
         let styleLower = arguments.notificationStyle.value.lowercased()
+#endif
         if styleLower == "pseudo" || styleLower == "pseudo-banner" || styleLower == "pseudo-alert" {
 
             // Handle --remove for pseudo notifications via distributed notification IPC.
@@ -111,8 +115,10 @@ func checkForDialogNotificationMode(_ arguments: CommandLineArguments) -> Bool {
             return true
         }
 
-        // Native UNUserNotification path (legacy)
-        fputs("WARNING: Sending notifications via Dialog.app is deprecated. Use --style banner or --style alert for new deployments.\n", stderr)
+        // Both app identities use the native notification path.
+        if Bundle.main.bundleIdentifier != "au.csiro.dialog.gui" {
+            fputs("WARNING: Sending notifications via Dialog.app is deprecated. Use --style banner or --style alert for new deployments.\n", stderr)
+        }
         writeLog("Sending a notification")
 
         var acceptActionLabel: String = ""
@@ -123,6 +129,8 @@ func checkForDialogNotificationMode(_ arguments: CommandLineArguments) -> Bool {
         if arguments.button2TextOption.present {
             declineActionLabel = arguments.button2TextOption.value
         }
+        let managed = Bundle.main.bundleIdentifier == "au.csiro.dialog.gui"
+        appvars.isManagedNativeNotificationMode = managed
         sendNotification(title: arguments.titleOption.value,
                          subtitle: arguments.subTitleOption.value,
                          message: arguments.messageOption.value,
@@ -132,7 +140,21 @@ func checkForDialogNotificationMode(_ arguments: CommandLineArguments) -> Bool {
                          acceptAction: arguments.button1ActionOption.value,
                          declineString: declineActionLabel,
                          declineAction: arguments.button2ActionOption.value,
-                         notificationSoundEnabled: arguments.notificationGoPing.present)
+                         notificationSoundEnabled: arguments.notificationGoPing.present,
+                         waitForDelivery: managed) { error in
+            guard managed else { return }
+            DispatchQueue.main.async {
+                if let error {
+                    writeLog(error.localizedDescription, logLevel: .error)
+                    fputs("ERROR: Could not deliver notification: \(error.localizedDescription)\n", stderr)
+                    exit(EXIT_FAILURE)
+                }
+                exit(EXIT_SUCCESS)
+            }
+        }
+        // Keep the unified app's event loop alive until Notification Center
+        // acknowledges delivery. The legacy app keeps its existing lifecycle.
+        if managed { return false }
         usleep(100000)
     } else {
         return false
@@ -165,7 +187,9 @@ func sendNotification(title: String = "",
                       acceptAction: String = "",
                       declineString: String = "Close",
                       declineAction: String = "",
-                      notificationSoundEnabled: Bool = false) {
+                      notificationSoundEnabled: Bool = false,
+                      waitForDelivery: Bool,
+                      completion: @escaping (Error?) -> Void) {
     let notification = UNUserNotificationCenter.current()
     let tempImagePath: String = "/var/tmp/sdnotification.png"
     // Define the custom actions.
@@ -212,53 +236,54 @@ func sendNotification(title: String = "",
 
     notification.setNotificationCategories([sdCategory])
 
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = message
+    content.subtitle = subtitle
+    content.userInfo = ["ACCEPT_ACTION": acceptAction, "DECLINE_ACTION": declineAction]
+    content.categoryIdentifier = "SD_NOTIFICATION"
+    if notificationSoundEnabled {
+        content.sound = .default
+    }
+    if !image.isEmpty {
+        do {
+            let fileURL = URL(fileURLWithPath: tempImagePath)
+            let attachment = try UNNotificationAttachment(identifier: "AttachedContent", url: fileURL, options: .none)
+            content.attachments = [attachment]
+        } catch {
+            writeLog(error.localizedDescription, logLevel: .error)
+        }
+    }
+
+    let request = UNNotificationRequest(identifier: identifier.isEmpty ? UUID().uuidString : identifier,
+                                        content: content, trigger: nil)
+    let submit = {
+        notification.add(request) { error in
+            if let error {
+                writeLog(error.localizedDescription, logLevel: .error)
+            }
+            completion(error)
+        }
+    }
+    let denied = NSError(domain: UNErrorDomain, code: UNError.Code.notificationsNotAllowed.rawValue,
+                         userInfo: [NSLocalizedDescriptionKey: "Notifications are not authorized for this app."])
     notification.getNotificationSettings { settings in
-        guard (settings.authorizationStatus == .authorized) ||
-                  (settings.authorizationStatus == .provisional) else { return }
-
         switch settings.authorizationStatus {
-            case .authorized:
-                let content = UNMutableNotificationContent()
-                content.title = title
-                content.body = message
-                content.subtitle = subtitle
-                content.userInfo = ["ACCEPT_ACTION": acceptAction,
-                                "DECLINE_ACTION": declineAction ]
-                content.categoryIdentifier = "SD_NOTIFICATION"
-                if notificationSoundEnabled {
-                    content.sound = UNNotificationSound.default
+        case .authorized:
+            submit()
+        case .provisional where waitForDelivery:
+            submit()
+        case .notDetermined where waitForDelivery:
+            notification.requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+                if granted {
+                    submit()
+                } else {
+                    completion(error ?? denied)
                 }
-                content.attachments = []
-                // Add any Attachments
-                if !image.isEmpty {
-                    do {
-                        let fileURL = URL(fileURLWithPath: tempImagePath)
-                        let attachment = try UNNotificationAttachment(identifier: "AttachedContent", url: fileURL, options: .none)
-                        content.attachments = [attachment]
-                    } catch let error {
-                        writeLog(error.localizedDescription, logLevel: .error)
-                    }
-                }
-
-                // Create the request
-                // Use provided identifier or generated UUID
-                let request = UNNotificationRequest(identifier: identifier.isEmpty ? UUID().uuidString : identifier,
-                                                    content: content, trigger: nil)
-
-                // Schedule the request with the system.
-                notification.add(request) { (error) in
-                   if error != nil {
-                       writeLog(error?.localizedDescription ?? "Notification error", logLevel: .error)
-                   }
-                }
-            case .provisional:
-                writeLog("Notification authorisation is provisional", logLevel: .info)
-            case .denied:
-                writeLog("Notification authorisation is denied", logLevel: .info)
-            case .notDetermined:
-                writeLog("Notification authorisation cannot be determined", logLevel: .info)
-            default:
-                writeLog("Notifications aren't authorised", logLevel: .info)
+            }
+        default:
+            writeLog("Notifications aren't authorised (status: \(settings.authorizationStatus.rawValue))", logLevel: .info)
+            completion(denied)
         }
     }
 }

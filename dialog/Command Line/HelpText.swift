@@ -147,6 +147,19 @@ struct SDHelp {
 """
 
         argument.notification.helpShort = "Send a notification"
+#if UNIFIED_MANAGED_DIALOG
+        let notificationStyleSummary = """
+        App-rendered notification styles:
+          banner    - Same as pseudo-banner
+          alert     - Same as pseudo-alert
+        """
+#else
+        let notificationStyleSummary = """
+        System notification styles (routed through helper apps):
+          banner    - Notification appears briefly then auto-dismisses (default)
+          alert     - Notification persists until the user dismisses it
+        """
+#endif
         argument.notification.helpLong = """
         Sends a notification instead of showing a dialog window.
 
@@ -166,7 +179,10 @@ struct SDHelp {
           --\(appArguments.button2ActionOption.long) <url|command>
           --enablenotificationsounds
 
-        Use --style to select the notification type. See --help style for details.
+        \(notificationStyleSummary)
+
+        Use pseudo-banner for a timed window or pseudo-alert for a window that
+        stays until dismissed.
 """
 
         argument.notificationStyle.helpShort = "Set the notification style"
@@ -174,9 +190,7 @@ struct SDHelp {
         argument.notificationStyle.helpLong = """
         Selects the notification presentation style when used with --\(appArguments.notification.long).
 
-        System notification styles (routed through helper apps):
-          banner    - Notification appears briefly then auto-dismisses (default)
-          alert     - Notification persists until the user dismisses it
+        \(notificationStyleSummary)
 
         Pseudo notification styles (custom swiftDialog window):
           pseudo         - Same as pseudo-banner

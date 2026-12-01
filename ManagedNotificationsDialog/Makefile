@@ -20,11 +20,11 @@ BUILD_DIR = build
 PKG_ROOT = $(BUILD_DIR)/pkg-root
 APP_BUNDLE_PATH = Applications/Utilities/Managed Notifications Dialog.app
 APP_CONTENTS = $(PKG_ROOT)/$(APP_BUNDLE_PATH)/Contents
-GUI_BINARY_NAME = ManagedNotificationsDialog
+GUI_BINARY_NAME = managednotificationsdialog
 APP_IDENTIFIER = au.csiro.dialog.gui
 
 # The output path differs between toolchains, so ask SwiftPM for it.
-SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --show-bin-path)
 
 # The app icon is an Icon Composer bundle. actool compiles it into Assets.car,
 # which holds the macOS 26 icon with its light and dark appearances, and a
@@ -44,11 +44,20 @@ all: app
 # window chrome (a title bar plus a small tab strip) instead of the toolbar tabs.
 SDK_VERSION := $(shell xcrun --show-sdk-version)
 # The version is stamped after linking with vtool, because linker flags passed
-# through a universal SwiftPM build reach clang without -Xlinker on some Xcodes.
+# through some SwiftPM builds reach clang without -Xlinker on some Xcodes.
+ifeq ($(RENDERER_APP),)
 DEPLOYMENT_TARGET = 14.0
+APP_BUILD = build
+APP_SOURCE_BINARY = $(SWIFT_BUILD_DIR)/managednotificationsdialog
+else
+DEPLOYMENT_TARGET = 15.0
+APP_SOURCE_BINARY = $(RENDERER_APP)/Contents/MacOS/Dialog
+# Compile the Managed icon and the renderer's colours into the same Assets.car.
+RENDERER_ASSETS = ../dialog/Assets.xcassets
+endif
 
 build:
-	swift build -c release --arch arm64 --arch x86_64
+	swift build -c release --arch arm64
 
 test:
 	swift test
@@ -76,16 +85,21 @@ icon:
 		--app-icon "$(ICON_NAME)" \
 		--output-partial-info-plist "$(ICON_BUILD_DIR)/partial-info.plist" \
 		--warnings --errors \
-		"$(ICON_SOURCE)" > /dev/null; \
+		"$(ICON_SOURCE)" $(RENDERER_ASSETS) > /dev/null; \
 	for out in Assets.car "$(ICON_NAME).icns"; do \
 		[ -f "$(ICON_BUILD_DIR)/$$out" ] || { echo "error: actool did not produce $$out" >&2; exit 1; }; \
 		cp "$(ICON_BUILD_DIR)/$$out" "$(APP_CONTENTS)/Resources/$$out"; \
 	done
 
-app: build
+app: $(APP_BUILD)
 	@rm -rf "$(PKG_ROOT)"
 	@mkdir -p "$(APP_CONTENTS)/MacOS" "$(APP_CONTENTS)/Resources"
-	@cp "$(SWIFT_BUILD_DIR)/ManagedNotificationsDialogApp" "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)"
+ifneq ($(RENDERER_APP),)
+	@vtool -show-build "$(APP_SOURCE_BINARY)" | grep -Eq 'minos +15[.]0$$'
+	@ditto "$(RENDERER_APP)/Contents/Resources" "$(APP_CONTENTS)/Resources"
+endif
+	@cp "$(APP_SOURCE_BINARY)" "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)"
+	@test "$$(lipo -archs "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)")" = arm64
 	@chmod 755 "$(APP_CONTENTS)/MacOS/"*
 	@for bin in "$(APP_CONTENTS)/MacOS/"*; do \
 		vtool -set-build-version macos $(DEPLOYMENT_TARGET) $(SDK_VERSION) -replace -output "$$bin.stamped" "$$bin" && \
@@ -93,6 +107,7 @@ app: build
 	done
 	@sed -e 's/{{MARKETING_VERSION}}/$(MARKETING_VERSION)/g' \
 	     -e 's/{{BUILD_NUMBER}}/$(BUILD_NUMBER)/g' \
+	     -e 's/{{DEPLOYMENT_TARGET}}/$(DEPLOYMENT_TARGET)/g' \
 	     packaging/resources/Info.plist.template > "$(APP_CONTENTS)/Info.plist"
 	@$(MAKE) --no-print-directory icon
 ifneq ($(SIGNING_IDENTITY_APP),)

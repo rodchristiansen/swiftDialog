@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - 'ManagedNotificationsDialog/**'
+      - 'Package.swift'
+      - 'dialogcli/**'
       - '.github/workflows/managed-notifications-dialog.yml'
   push:
     branches: [main]
     paths:
       - 'ManagedNotificationsDialog/**'
+      - 'Package.swift'
+      - 'dialogcli/**'
 
 jobs:
   test:

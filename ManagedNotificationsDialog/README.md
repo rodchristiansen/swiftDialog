@@ -1,10 +1,9 @@
 # Managed Notifications Dialog
 
 A Prefs / Run / Logs window for swiftDialog, installed as
-`/Applications/Utilities/Managed Notifications Dialog.app`. It ships inside the
-SwiftDialog package alongside `Dialog.app`, so every Mac that gets dialog gets
-the window, and it leaves `dialog`, `Dialog.app` and their install paths
-unchanged.
+`/Applications/Utilities/Managed Notifications Dialog.app`. The executable also handles the existing `dialog` CLI through
+`/usr/local/bin/dialog`. The package keeps `Dialog.app` at its existing
+location for rendering dialogs and delivering native notifications.
 
 - **Prefs** shows whether an authorisation key is set for `au.csiro.dialog` and
   whether a configuration profile manages it, plus the installed `dialog` and
