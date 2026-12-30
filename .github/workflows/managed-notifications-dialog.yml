@@ -6,6 +6,7 @@ on:
       - 'ManagedNotificationsDialog/**'
       - 'Package.swift'
       - 'dialogcli/**'
+      - '.agents/**'
       - '.github/workflows/managed-notifications-dialog.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'ManagedNotificationsDialog/**'
       - 'Package.swift'
       - 'dialogcli/**'
+      - '.agents/**'
 
 jobs:
   test:
@@ -60,3 +62,7 @@ jobs:
             RENDERER_APP="$PWD/build-unified/Build/Products/Release/Dialog.app"
       - name: Test the package scripts against a scratch root
         run: bash Package/test-scripts.sh
+      - name: Test that a crafted upstream record is refused
+        run: bash Package/test-upstream-record.sh
+      - name: Test the upstream sync helper's gates
+        run: bash Package/test-sync.sh

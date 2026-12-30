@@ -1,0 +1,68 @@
+#!/bin/bash
+#
+# Reads .agents/upstream.json, checks every value against a strict pattern and
+# prints the one asked for. The values reach shells, ref names, an Info.plist
+# and release notes, so nothing is used until all of them pass. Anything
+# outside the patterns stops the build.
+#
+#   upstream-record <field> [path-to-upstream.json]
+#   upstream-record --check-tag <tag>
+#
+# Fields: fork, repository, url, default_branch, tag, commit
+
+set -euo pipefail
+
+name_pattern='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+slug_pattern='^[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'
+commit_pattern='^[0-9a-f]{40}$'
+
+fail() {
+  echo "upstream-record: $1" >&2
+  exit 1
+}
+
+# A tag or branch name: letters, digits, dot, underscore and hyphen only,
+# starting with a letter or digit, at most 64 characters, and no "..".
+valid_name() {
+  [[ "$1" =~ $name_pattern ]] && [[ "$1" != *..* ]] && [[ "$1" != *.lock ]] && [[ "$1" != *. ]]
+}
+
+if [ "${1:-}" = "--check-tag" ]; then
+  valid_name "${2:-}" || fail "not a usable tag name"
+  exit 0
+fi
+
+field="${1:-}"
+here=$(cd "$(dirname "$0")" && pwd)
+record="${2:-$here/../../upstream.json}"
+[ -f "$record" ] || fail "no record at $record"
+
+# The record is flat JSON with one string value a line, so sed can read it.
+value_of() {
+  sed -n "s/^ *\"$1\" *: *\"\\(.*\\)\" *,\\{0,1\\} *\$/\\1/p" "$record" | head -1
+}
+
+fork=$(value_of fork)
+repository=$(value_of repository)
+url=$(value_of url)
+default_branch=$(value_of default_branch)
+tag=$(value_of tag)
+commit=$(value_of commit)
+
+[[ "$fork" =~ $slug_pattern ]] || fail "\"fork\" must be <owner>/<repo>"
+[[ "$repository" =~ $slug_pattern ]] || fail "\"repository\" must be <owner>/<repo>"
+[ "$fork" != "$repository" ] || fail "\"fork\" and \"repository\" are the same"
+[ "$url" = "https://github.com/$repository.git" ] || fail "\"url\" must be https://github.com/<repository>.git"
+valid_name "$default_branch" || fail "\"default_branch\" is not a usable branch name"
+valid_name "$tag" || fail "\"tag\" is not a usable tag name"
+[[ "$commit" =~ $commit_pattern ]] || fail "\"commit\" must be a full 40-character sha"
+
+case "$field" in
+  fork) printf '%s\n' "$fork" ;;
+  repository) printf '%s\n' "$repository" ;;
+  url) printf '%s\n' "$url" ;;
+  default_branch) printf '%s\n' "$default_branch" ;;
+  tag) printf '%s\n' "$tag" ;;
+  commit) printf '%s\n' "$commit" ;;
+  *) fail "unknown field: use fork, repository, url, default_branch, tag or commit" ;;
+esac

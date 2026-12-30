@@ -1,4 +1,5 @@
 {
+  "fork": "rodchristiansen/swiftDialog",
   "repository": "swiftDialog/swiftDialog",
   "url": "https://github.com/swiftDialog/swiftDialog.git",
   "default_branch": "main",
