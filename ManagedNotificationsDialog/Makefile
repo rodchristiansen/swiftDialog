@@ -4,8 +4,14 @@
 # Builds the app bundle. It ships inside the SwiftDialog package, which the
 # release workflow assembles, so there is no package of its own. With
 # SIGNING_IDENTITY_APP set it signs the bundle; without it the bundle is left
-# unsigned, as the public release does. The app runs the installed `dialog` as
-# the signed-in user, so there is no privileged helper to install.
+# unsigned, as the public release does. The app runs dialog as the signed-in
+# user, so there is no privileged helper to install.
+#
+# ENGINE_APP is a built Dialog.app. It is nested at Contents/Helpers/Dialog.app
+# so the engine and its alert and banner helper apps keep their own bundle
+# identities for notifications while nothing is installed outside this bundle.
+# Its dialogcli launcher is left out: Contents/MacOS/managednotificationsdialog
+# is the one command.
 #
 
 -include .env
@@ -22,6 +28,7 @@ APP_BUNDLE_PATH = Applications/Utilities/Managed Notifications Dialog.app
 APP_CONTENTS = $(PKG_ROOT)/$(APP_BUNDLE_PATH)/Contents
 GUI_BINARY_NAME = managednotificationsdialog
 APP_IDENTIFIER = au.csiro.dialog.gui
+ENGINE_DEST = $(APP_CONTENTS)/Helpers/Dialog.app
 
 # The output path differs between toolchains, so ask SwiftPM for it.
 SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --show-bin-path)
@@ -35,7 +42,7 @@ ICON_NAME = ManagedNotificationsDialog
 ICON_SOURCE = Resources/$(ICON_NAME).icon
 ICON_BUILD_DIR = $(BUILD_DIR)/actool-out
 
-.PHONY: all build test icon app verify clean
+.PHONY: all build test icon app verify layout clean
 
 all: app
 
@@ -110,7 +117,19 @@ endif
 	     -e 's/{{DEPLOYMENT_TARGET}}/$(DEPLOYMENT_TARGET)/g' \
 	     packaging/resources/Info.plist.template > "$(APP_CONTENTS)/Info.plist"
 	@$(MAKE) --no-print-directory icon
+ifneq ($(ENGINE_APP),)
+	@test -x "$(ENGINE_APP)/Contents/MacOS/Dialog" || { echo "error: no Dialog engine at $(ENGINE_APP)" >&2; exit 1; }
+	@mkdir -p "$(APP_CONTENTS)/Helpers"
+	@ditto "$(ENGINE_APP)" "$(ENGINE_DEST)"
+	@rm -f "$(ENGINE_DEST)/Contents/MacOS/dialogcli"
+	@echo "Nested the Dialog engine at Contents/Helpers/Dialog.app"
+endif
 ifneq ($(SIGNING_IDENTITY_APP),)
+	@if [ -d "$(ENGINE_DEST)" ]; then \
+		find "$(ENGINE_DEST)/Contents/Helpers" -maxdepth 1 -name '*.app' -print0 2>/dev/null | \
+			xargs -0 -n 1 codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp && \
+		codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp "$(ENGINE_DEST)"; \
+	fi
 	@codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp \
 		--identifier $(APP_IDENTIFIER) "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
 	@echo "Signed app bundle"
@@ -120,6 +139,19 @@ endif
 
 verify:
 	@codesign --verify --strict --verbose=2 "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
+
+# The bundle's top-level command is one executable. With an engine nested, its
+# launcher is gone and its helper apps are present.
+layout:
+	@test "$$(ls "$(APP_CONTENTS)/MacOS")" = "$(GUI_BINARY_NAME)" || { echo "error: Contents/MacOS holds more than $(GUI_BINARY_NAME)" >&2; exit 1; }
+	@if [ -d "$(ENGINE_DEST)" ]; then \
+		test ! -e "$(ENGINE_DEST)/Contents/MacOS/dialogcli" && \
+		test -x "$(ENGINE_DEST)/Contents/MacOS/Dialog" && \
+		test -x "$(ENGINE_DEST)/Contents/Helpers/Dialog Alert.app/Contents/MacOS/Dialog Alert" && \
+		test -x "$(ENGINE_DEST)/Contents/Helpers/Dialog Banner.app/Contents/MacOS/Dialog Banner" || \
+		{ echo "error: the nested Dialog engine is incomplete" >&2; exit 1; }; \
+	fi
+	@echo "Bundle layout is correct"
 
 clean:
 	@rm -rf $(BUILD_DIR) .build

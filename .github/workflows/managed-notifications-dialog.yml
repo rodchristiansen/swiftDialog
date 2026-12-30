@@ -6,6 +6,7 @@ on:
       - 'ManagedNotificationsDialog/**'
       - 'Package.swift'
       - 'dialogcli/**'
+      - 'dialog/Package/Scripts/**'
       - '.github/workflows/managed-notifications-dialog.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'ManagedNotificationsDialog/**'
       - 'Package.swift'
       - 'dialogcli/**'
+      - 'dialog/Package/Scripts/**'
 
 jobs:
   test:
@@ -46,4 +48,6 @@ jobs:
           set -euo pipefail
           xcrun --show-sdk-version
           swift test
-          make app
+          make app layout
+      - name: Test the package scripts against a scratch root
+        run: bash Tests/package-scripts.sh

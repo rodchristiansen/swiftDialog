@@ -13,7 +13,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @State private var keyState: AuthorisationKeyState = .notSet
-    @State private var installed = InstalledDialog(commandInstalled: false, appVersion: nil)
+    @State private var installed = InstalledDialog(commandInstalled: false, commandOnPath: false, appVersion: nil)
 
     var body: some View {
         ScrollView {
@@ -132,9 +132,11 @@ struct SettingsView: View {
     @ViewBuilder
     private var installSection: some View {
         card("Installed", systemImage: "shippingbox") {
-            infoRow("Command", installed.commandInstalled ? DialogConstants.commandPath : "Not installed",
+            infoRow("Command", installed.commandInstalled ? DialogConstants.commandName : "Not installed",
                     warn: !installed.commandInstalled)
-            infoRow("Dialog.app version", installed.appVersion ?? "Not installed", warn: installed.appVersion == nil)
+            infoRow("On PATH", installed.commandOnPath ? DialogConstants.pathsFile : "Not set by \(DialogConstants.pathsFile)",
+                    warn: !installed.commandOnPath)
+            infoRow("Dialog engine version", installed.appVersion ?? "Not installed", warn: installed.appVersion == nil)
         }
     }
 

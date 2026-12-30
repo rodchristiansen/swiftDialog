@@ -171,3 +171,35 @@ private struct FakePreferences: PreferenceSource {
         #expect(LogSessionStore.sessions(system: missing, user: missing + "-user").isEmpty)
     }
 }
+
+@Suite struct InstallLayoutTests {
+    private let app = URL(fileURLWithPath: "/Applications/Utilities/Managed Notifications Dialog.app")
+
+    @Test func commandAndEngineLiveInsideTheApp() {
+        #expect(DialogConstants.commandName == "managednotificationsdialog")
+        #expect(DialogConstants.commandDirectory(inApp: app) == app.path + "/Contents/MacOS")
+        #expect(DialogConstants.enginePath(inApp: app) == app.path + "/Contents/Helpers/Dialog.app")
+        #expect(DialogConstants.pathsFile == "/etc/paths.d/dialog")
+    }
+
+    @Test func nothingPointsOutsideTheRunningBundle() {
+        let bundle = Bundle.main.bundleURL.path
+        #expect(DialogConstants.enginePath().hasPrefix(bundle))
+        #expect(!DialogConstants.commandPath().hasPrefix("/usr/local/bin"))
+    }
+
+    @Test func pathsFileIsReadLineByLine() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("paths-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("dialog").path
+        let wanted = DialogConstants.commandDirectory(inApp: app)
+
+        #expect(!InstalledDialog.pathsFileNames(wanted, in: file))
+        try (wanted + "\n").write(toFile: file, atomically: true, encoding: .utf8)
+        #expect(InstalledDialog.pathsFileNames(wanted, in: file))
+        try "/usr/local/bin\n".write(toFile: file, atomically: true, encoding: .utf8)
+        #expect(!InstalledDialog.pathsFileNames(wanted, in: file))
+    }
+}

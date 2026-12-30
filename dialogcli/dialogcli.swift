@@ -211,6 +211,12 @@ struct DialogLauncher: ParsableCommand {
         }
         
         if link {
+#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
+            // The Managed package installs no link. The command is on PATH
+            // through /etc/paths.d/dialog, which names this bundle's MacOS folder.
+            fputs("No link is created: /etc/paths.d/dialog puts managednotificationsdialog on PATH.\n", stdout)
+            throw ExitCode(0)
+#else
             // check if we are root
             if getuid() != 0 {
                 fputs("ERROR: Must run as root to create symlink.\n", stderr)
@@ -248,6 +254,7 @@ struct DialogLauncher: ParsableCommand {
             }
             // exit as we don't want to continue launching
             throw ExitCode(0)
+#endif
         }
 
         // loop through looking for the command file path
@@ -339,7 +346,14 @@ struct DialogLauncher: ParsableCommand {
             return (bundle.appendingPathComponent("Contents/MacOS/\(appName)").path, [])
         }
         fputs("Could not locate app bundle.\n", stderr)
+#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
+        // Name the engine's place in the running bundle so the error that
+        // follows says where it should have been.
+        let enclosing = enclosingAppBundle() ?? URL(fileURLWithPath: resolvedExecutablePath())
+        return (enclosing.appendingPathComponent("\(Self.engineSubpath)/Contents/MacOS/Dialog").path, [])
+#else
         return ("/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog", [])
+#endif
     }
 
 #if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
@@ -515,14 +529,20 @@ struct DialogLauncher: ParsableCommand {
     
     func findAppBundlePath() -> URL? {
 #if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
-        // Keep the renderer and the native notification identities at their
-        // installed location while the CLI entry point moves to the Managed app.
-        let renderer = URL(fileURLWithPath: "/Library/Application Support/Dialog/Dialog.app", isDirectory: true)
-        return FileManager.default.fileExists(atPath: renderer.path) ? renderer : nil
+        // The Dialog engine and the notification helpers nested in it keep
+        // their own bundle identities, and ship inside the running Managed app.
+        guard let managed = enclosingAppBundle() else { return nil }
+        let engine = managed.appendingPathComponent(Self.engineSubpath, isDirectory: true)
+        return FileManager.default.fileExists(atPath: engine.path) ? engine : nil
 #else
         return enclosingAppBundle()
 #endif
     }
+
+#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
+    /// Where the Dialog engine sits inside the Managed app bundle.
+    static let engineSubpath = "Contents/Helpers/Dialog.app"
+#endif
 
     private func enclosingAppBundle() -> URL? {
         var current = URL(fileURLWithPath: resolvedExecutablePath())

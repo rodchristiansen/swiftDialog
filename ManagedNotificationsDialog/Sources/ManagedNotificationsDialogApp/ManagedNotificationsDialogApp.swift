@@ -19,7 +19,9 @@ struct ManagedNotificationsDialogEntry {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
-        if arguments.isEmpty && CommandLine.arguments[0].hasSuffix("/Contents/MacOS/managednotificationsdialog") {
+        // The same name whether it was started by Finder or found on PATH.
+        let name = URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent
+        if arguments.isEmpty && name == DialogConstants.commandName {
             ManagedNotificationsDialogApp.main()
         } else {
             ManagedDialogCLI.run(arguments: arguments)

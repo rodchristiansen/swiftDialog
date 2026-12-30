@@ -46,11 +46,13 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_OUTPUT"
 
-      # Info.plist pins CFBundleVersion to a fixed build number below upstream's,
-      # so the installer would skip this Dialog.app on a Mac that already has an
-      # upstream build. The tag's digits (2026.10.06.1522 -> 202610061522) give a
-      # build number that is higher than any upstream build and always increases.
-      - name: Build Dialog.app (unsigned)
+      # The Dialog engine. It is nested inside Managed Notifications Dialog.app,
+      # where it keeps its own bundle identity for native notifications and
+      # holds the alert and banner helper apps. Info.plist pins CFBundleVersion
+      # to a fixed build number, so the tag's digits (2026.10.06.1522 ->
+      # 202610061522) are stamped in to give `--version` a build number that
+      # always increases.
+      - name: Build the Dialog engine (unsigned)
         env:
           VERSION: ${{ steps.ver.outputs.VERSION }}
         run: |
@@ -70,7 +72,8 @@ jobs:
           VERSION: ${{ steps.ver.outputs.VERSION }}
         run: |
           set -euo pipefail
-          make -C ManagedNotificationsDialog app VERSION="$VERSION" BUILD_DIR=build-compat
+          make -C ManagedNotificationsDialog app layout VERSION="$VERSION" BUILD_DIR=build-compat \
+            ENGINE_APP="$PWD/build/Build/Products/Release/Dialog.app"
 
       - name: Build the unified Managed Notifications Dialog app
         env:
@@ -81,8 +84,12 @@ jobs:
             -derivedDataPath ./build-unified -arch arm64 \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
             OTHER_SWIFT_FLAGS='$(inherited) -DUNIFIED_MANAGED_DIALOG' build
-          make -C ManagedNotificationsDialog app VERSION="$VERSION" \
-            RENDERER_APP="$PWD/build-unified/Build/Products/Release/Dialog.app"
+          make -C ManagedNotificationsDialog app layout VERSION="$VERSION" \
+            RENDERER_APP="$PWD/build-unified/Build/Products/Release/Dialog.app" \
+            ENGINE_APP="$PWD/build/Build/Products/Release/Dialog.app"
+
+      - name: Test the package scripts against a scratch root
+        run: bash ManagedNotificationsDialog/Tests/package-scripts.sh
 
       - name: Build unsigned package
         env:
@@ -103,72 +110,18 @@ jobs:
             build_dir=build-compat
             minimum=14
           fi
-          mkdir -p "$root/Library/Application Support/Dialog" "$root/Applications/Utilities" "$scripts"
-          cp -R build/Build/Products/Release/Dialog.app "$root/Library/Application Support/Dialog/Dialog.app"
+          # The payload is the app and the file that puts its executable on
+          # PATH. Nothing else is installed: no link, no second bundle.
+          mkdir -p "$root/Applications/Utilities" "$root/etc/paths.d" "$scripts"
           managed="Applications/Utilities/Managed Notifications Dialog.app"
           cp -R "ManagedNotificationsDialog/$build_dir/pkg-root/$managed" "$root/$managed"
-          printf '#!/bin/bash\nminimum=%s\n' "$minimum" > "$scripts/preinstall"
-          cat >> "$scripts/preinstall" <<'PRE'
-          current=$(/usr/bin/sw_vers -productVersion)
-          if [ "${current%%.*}" -lt "$minimum" ]; then
-            echo "This package requires macOS ${minimum} or later; this Mac runs ${current}." >&2
-            exit 1
-          fi
-          exit 0
-          PRE
-          printf '#!/bin/bash\nreceipt=%s\n' "$receipt" > "$scripts/postinstall"
-          cat >> "$scripts/postinstall" <<'POST'
-          target="${3%/}"
-          mkdir -p "$target/usr/local/bin" || exit 1
-          ln -sfh "/Applications/Utilities/Managed Notifications Dialog.app/Contents/MacOS/managednotificationsdialog" \
-            "$target/usr/local/bin/dialog" || exit 1
-          # dialog's root log folder belongs to root alone: root:wheel 0755, files 0644.
-          # dialog run as a user logs to ~/Library/Logs/Managed Notifications instead.
-          # A symlink or anything other than a real folder at either level is refused.
-          # Earlier builds made the folder world-writable (1777) and its files 0666: each
-          # folder level is made root's before anything inside it is read, so nothing
-          # can be swapped in mid-walk, then symlinks, hard-linked files and anything
-          # else that is not a plain file are removed and the files reset to 0644.
-          logs_parent="$target/Library/Managed Notifications"
-          logs="${logs_parent}/logs"
-          logs_ok=1
-          for dir in "${logs_parent}" "${logs}"; do
-            if [ -L "${dir}" ] || { [ -e "${dir}" ] && [ ! -d "${dir}" ]; }; then
-              echo "Refusing ${dir}: it is not a real folder."
-              logs_ok=0
-              break
-            fi
-            /bin/mkdir -p -m 755 "${dir}"
-            /usr/sbin/chown -h root:wheel "${dir}"
-            /bin/chmod -h 755 "${dir}"
-          done
-          if [ "${logs_ok}" = 1 ]; then
-            for depth in 1 2; do
-              /usr/bin/find -x "${logs}" -mindepth "${depth}" -maxdepth "${depth}" -type d \
-                -exec /usr/sbin/chown -h root:wheel {} + -exec /bin/chmod -h 755 {} +
-            done
-            /usr/bin/find -x "${logs}" -mindepth 1 -maxdepth 3 \
-              \( -type l -o \( -type f -links +1 \) -o \( ! -type f ! -type d \) \) -delete
-            /usr/bin/find -x "${logs}" -mindepth 1 -maxdepth 3 -type f \
-              -exec /usr/sbin/chown -h root:wheel {} + -exec /bin/chmod -h 644 {} +
-          fi
-          if [ -z "$target" ]; then
-            gui="/Applications/Utilities/Managed Notifications Dialog.app"
-            /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister "$gui" 2>/dev/null || true
-          fi
-          # The window used to ship in its own package. This package now owns the
-          # app, so drop that receipt rather than leave two packages claiming it.
-          /usr/sbin/pkgutil --volume "${target:-/}" --pkg-info au.csiro.dialog.gui >/dev/null 2>&1 && \
-            /usr/sbin/pkgutil --volume "${target:-/}" --forget au.csiro.dialog.gui >/dev/null 2>&1
-          # Keep a compatibility install from satisfying the unified receipt
-          # when the Mac later upgrades to a supported OS.
-          if [ "$receipt" = au.csiro.dialogcli ]; then
-            /usr/sbin/pkgutil --volume "${target:-/}" --pkg-info au.csiro.dialogcli.compat >/dev/null 2>&1 && \
-              /usr/sbin/pkgutil --volume "${target:-/}" --forget au.csiro.dialogcli.compat >/dev/null 2>&1
-          fi
-          exit 0
-          POST
+          printf '%s\n' "/$managed/Contents/MacOS" > "$root/etc/paths.d/dialog"
+          chmod 644 "$root/etc/paths.d/dialog"
+          cp dialog/Package/Scripts/preinstall dialog/Package/Scripts/postinstall "$scripts/"
+          printf 'receipt=%s\nminimum=%s\n' "$receipt" "$minimum" > "$scripts/variant"
           chmod 755 "$scripts/preinstall" "$scripts/postinstall"
+          bash -n "$scripts/preinstall"
+          bash -n "$scripts/postinstall"
           # Install the app even over a newer bundle so rollbacks still work.
           work="$PWD/pkg/$variant"
           pkgbuild --analyze --root "$root" "$work/component.plist"
@@ -196,8 +149,20 @@ jobs:
           DIST
           package="artifacts/$prefix-$VERSION.pkg"
           productbuild --distribution "$work/Distribution" --package-path "$work" "$package"
-          app_executable=$(pkgutil --payload-files "$package" | grep -F "$managed/Contents/MacOS/")
+          # The package installs the app and the PATH file, and nothing else.
+          payload=$(pkgutil --payload-files "$package")
+          app_executable=$(printf '%s\n' "$payload" | grep -F "./$managed/Contents/MacOS/")
           test "$app_executable" = "./$managed/Contents/MacOS/managednotificationsdialog"
+          outside=$(printf '%s\n' "$payload" | grep -v -x -e '\.' -e '\./Applications' -e '\./Applications/Utilities' \
+            -e '\./etc' -e '\./etc/paths\.d' -e '\./etc/paths\.d/dialog' | grep -v -F "./$managed" || true)
+          if [ -n "$outside" ]; then
+            echo "::error::The package installs files outside the app:"; printf '%s\n' "$outside"; exit 1
+          fi
+          printf '%s\n' "$payload" | grep -q -x "./$managed/Contents/Helpers/Dialog.app/Contents/MacOS/Dialog"
+          if printf '%s\n' "$payload" | grep -q -F "/Contents/MacOS/dialogcli"; then
+            echo "::error::The package still carries the dialogcli launcher"; exit 1
+          fi
+          test "$(cat "$root/etc/paths.d/dialog")" = "/$managed/Contents/MacOS"
           shasum -a 256 "$package" > "$package.sha256"
           done
 
@@ -209,8 +174,12 @@ jobs:
           name: swiftDialog ${{ steps.ver.outputs.VERSION }}
           body: |
             The unsigned SwiftDialog package includes the unified app for macOS 15 and later.
-            SwiftDialogLegacy keeps the previous layout for macOS 14.
-            Sign and notarize the package with your Developer ID before deployment.
+            SwiftDialogLegacy is the macOS 14 build.
+            Both install only Managed Notifications Dialog.app and /etc/paths.d/dialog, which
+            puts `managednotificationsdialog` on PATH. Upgrading removes the old
+            /usr/local/bin/dialog link and the separate Dialog.app.
+            Sign and notarize the package with your Developer ID before deployment,
+            signing the apps nested in Contents/Helpers before the app itself.
           files: |
             artifacts/SwiftDialog-${{ steps.ver.outputs.VERSION }}.pkg
             artifacts/SwiftDialog-${{ steps.ver.outputs.VERSION }}.pkg.sha256

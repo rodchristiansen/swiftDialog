@@ -13,8 +13,26 @@ enum DialogConstants {
     static let preferenceDomain = "au.csiro.dialog"
     /// Key names dialog accepts for the authorisation key, in the order it reads them.
     static let authorisationKeyNames = ["AuthorisationKey", "AuthorizationKey", "AuthKey", "Key"]
-    static let commandPath = "/usr/local/bin/dialog"
-    static let appPath = "/Library/Application Support/Dialog/Dialog.app"
+    /// The command scripts call. It is this app's own executable.
+    static let commandName = "managednotificationsdialog"
+    /// The file that puts the app's `Contents/MacOS` folder on PATH.
+    static let pathsFile = "/etc/paths.d/dialog"
+    /// The running app's executable, which is also the command.
+    static func commandPath(bundle: Bundle = .main) -> String {
+        bundle.executableURL?.path ?? bundle.bundleURL.appendingPathComponent("Contents/MacOS/\(commandName)").path
+    }
+    /// The Dialog engine nested in `bundle`. It keeps its own bundle identity
+    /// for native notifications, and holds the alert and banner helper apps.
+    static func enginePath(bundle: Bundle = .main) -> String {
+        enginePath(inApp: bundle.bundleURL)
+    }
+    static func enginePath(inApp app: URL) -> String {
+        app.appendingPathComponent("Contents/Helpers/Dialog.app").path
+    }
+    /// The folder `pathsFile` should name for `app`.
+    static func commandDirectory(inApp app: URL) -> String {
+        app.appendingPathComponent("Contents/MacOS").path
+    }
     /// Where dialog logs when it runs as root. Only root writes here.
     static let sharedLogsDirectory = "/Library/Managed Notifications/logs"
     /// Where dialog logs when it runs as a user, relative to that user's home.

@@ -55,13 +55,23 @@ enum AuthorisationKeyState: Equatable, Sendable {
 
 struct InstalledDialog: Equatable, Sendable {
     let commandInstalled: Bool
+    /// True when `/etc/paths.d/dialog` names this app's `Contents/MacOS` folder.
+    let commandOnPath: Bool
     let appVersion: String?
 
-    static func current(fileManager fm: FileManager = .default) -> InstalledDialog {
-        let info = NSDictionary(contentsOfFile: DialogConstants.appPath + "/Contents/Info.plist")
+    static func current(bundle: Bundle = .main, fileManager fm: FileManager = .default,
+                        pathsFile: String = DialogConstants.pathsFile) -> InstalledDialog {
+        let info = NSDictionary(contentsOfFile: DialogConstants.enginePath(bundle: bundle) + "/Contents/Info.plist")
         return InstalledDialog(
-            commandInstalled: fm.isExecutableFile(atPath: DialogConstants.commandPath),
+            commandInstalled: fm.isExecutableFile(atPath: DialogConstants.commandPath(bundle: bundle)),
+            commandOnPath: pathsFileNames(DialogConstants.commandDirectory(inApp: bundle.bundleURL), in: pathsFile),
             appVersion: info?["CFBundleShortVersionString"] as? String
         )
+    }
+
+    /// Whether the paths.d file at `pathsFile` has `directory` as one of its lines.
+    static func pathsFileNames(_ directory: String, in pathsFile: String) -> Bool {
+        guard let text = try? String(contentsOfFile: pathsFile, encoding: .utf8) else { return false }
+        return text.split(whereSeparator: \.isNewline).contains { $0 == directory }
     }
 }
