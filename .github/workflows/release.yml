@@ -40,11 +40,28 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#pilot-}"
           version="${version#v}"
-          if [[ "$GITHUB_REF_NAME" == pilot-v* && ! "$version" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]]; then
-            echo "Expected pilot-vYYYY.MM.DD.HHMM, got $GITHUB_REF_NAME" >&2
+          # Fork releases are versioned by date and time, never semver. A tag
+          # of any other shape, such as an upstream release tag, is refused.
+          if [[ ! "$version" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]]; then
+            echo "Expected vYYYY.MM.DD.HHMM or pilot-vYYYY.MM.DD.HHMM, got $GITHUB_REF_NAME" >&2
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_OUTPUT"
+
+      # Every release names the upstream swiftDialog release it is built on.
+      # .agents/upstream.json records it, and the upstream-sync skill updates it.
+      - name: Upstream reference
+        id: upstream
+        run: |
+          set -euo pipefail
+          record=.agents/upstream.json
+          repository=$(plutil -extract repository raw -o - "$record")
+          tag=$(plutil -extract tag raw -o - "$record")
+          commit=$(plutil -extract commit raw -o - "$record")
+          [[ -n "$repository" && -n "$tag" && "$commit" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::$record must name the upstream repository, tag and full commit sha"; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_OUTPUT"
+          echo "LINE=Upstream: $repository $tag (${commit:0:7})" >> "$GITHUB_OUTPUT"
 
       # One build, one executable. The Xcode project compiles the window, the
       # command and the renderer into a single binary, and the Makefile makes
@@ -134,20 +151,35 @@ jobs:
           test "$(cat "$root/etc/paths.d/dialog")" = "/$managed/Contents/MacOS"
           shasum -a 256 "$package" > "$package.sha256"
 
+      - name: Write the release notes
+        env:
+          UPSTREAM_LINE: ${{ steps.upstream.outputs.LINE }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.TAG }}
+        run: |
+          set -euo pipefail
+          plist="pkg/root/Applications/Utilities/Managed Notifications Dialog.app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UpstreamVersion' "$plist")" = "$UPSTREAM_TAG"
+          {
+            printf '%s\n\n' "$UPSTREAM_LINE"
+            cat <<'NOTES'
+          The unsigned SwiftDialog package is for macOS 15 and later.
+          It installs only Managed Notifications Dialog.app and /etc/paths.d/dialog, which
+          puts `managednotificationsdialog` on PATH. The app holds one executable and no
+          other app: it shows every dialog and notification itself, so notifications are
+          filed under au.csiro.dialog.gui. Upgrading removes the old /usr/local/bin/dialog
+          link and the separate Dialog.app.
+          Sign and notarize the package with your Developer ID before deployment.
+          NOTES
+          } > artifacts/release-notes.md
+          head -1 artifacts/release-notes.md | grep -q '^Upstream: '
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'true' || '' }}
           make_latest: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'false' || '' }}
           name: swiftDialog ${{ steps.ver.outputs.VERSION }}
-          body: |
-            The unsigned SwiftDialog package is for macOS 15 and later.
-            It installs only Managed Notifications Dialog.app and /etc/paths.d/dialog, which
-            puts `managednotificationsdialog` on PATH. The app holds one executable and no
-            other app: it shows every dialog and notification itself, so notifications are
-            filed under au.csiro.dialog.gui. Upgrading removes the old /usr/local/bin/dialog
-            link and the separate Dialog.app.
-            Sign and notarize the package with your Developer ID before deployment.
+          body_path: artifacts/release-notes.md
           files: |
             artifacts/SwiftDialog-${{ steps.ver.outputs.VERSION }}.pkg
             artifacts/SwiftDialog-${{ steps.ver.outputs.VERSION }}.pkg.sha256

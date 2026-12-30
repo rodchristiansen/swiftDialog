@@ -21,6 +21,12 @@ VERSION := $(or $(VERSION),$(shell date '+%Y.%m.%d.%H%M'))
 MARKETING_VERSION := $(shell echo $(VERSION) | sed 's/\.[^.]*$$//')
 BUILD_NUMBER := $(shell echo $(VERSION) | sed 's/.*\.//')
 
+# The upstream swiftDialog release this fork contains, from the record the
+# upstream-sync skill keeps. It is stamped into Info.plist as UpstreamVersion,
+# beside the fork's own date-based version.
+UPSTREAM_RECORD = ../.agents/upstream.json
+UPSTREAM_VERSION := $(or $(UPSTREAM_VERSION),$(shell plutil -extract tag raw -o - $(UPSTREAM_RECORD) 2>/dev/null))
+
 BUILD_DIR = build
 PKG_ROOT = $(BUILD_DIR)/pkg-root
 APP_BUNDLE_PATH = Applications/Utilities/Managed Notifications Dialog.app
@@ -105,6 +111,8 @@ app:
 	     -e 's/{{BUILD_NUMBER}}/$(BUILD_NUMBER)/g' \
 	     -e 's/{{DEPLOYMENT_TARGET}}/$(DEPLOYMENT_TARGET)/g' \
 	     packaging/resources/Info.plist.template > "$(APP_CONTENTS)/Info.plist"
+	@[ -n "$(UPSTREAM_VERSION)" ] || { echo "error: no upstream tag in $(UPSTREAM_RECORD)" >&2; exit 1; }
+	@/usr/libexec/PlistBuddy -c "Add :UpstreamVersion string $(UPSTREAM_VERSION)" "$(APP_CONTENTS)/Info.plist"
 	@$(MAKE) --no-print-directory icon
 ifneq ($(SIGNING_IDENTITY_APP),)
 	@codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp \
@@ -129,7 +137,9 @@ layout:
 	@extra=$$(find "$(APP_CONTENTS)" -type f ! -path "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)" -print0 | \
 		xargs -0 file | grep -E 'Mach-O.* executable' || true); \
 	[ -z "$$extra" ] || { echo "error: executables other than $(GUI_BINARY_NAME):" >&2; echo "$$extra" >&2; exit 1; }
-	@echo "Bundle layout is correct: one executable"
+	@test "$$(/usr/libexec/PlistBuddy -c 'Print :UpstreamVersion' "$(APP_CONTENTS)/Info.plist")" = "$(UPSTREAM_VERSION)" || { \
+		echo "error: Info.plist does not carry UpstreamVersion $(UPSTREAM_VERSION)" >&2; exit 1; }
+	@echo "Bundle layout is correct: one executable, upstream $(UPSTREAM_VERSION)"
 
 clean:
 	@rm -rf $(BUILD_DIR) .build
