@@ -30,11 +30,7 @@ private func argPresent(_ flag: String, in args: [String]) -> Bool {
 
 #if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
 func managedNotificationStyle(_ style: String) -> String {
-    switch style {
-    case "banner": return "pseudo-banner"
-    case "alert": return "pseudo-alert"
-    default: return style
-    }
+    ManagedNotificationRouting.style(style)
 }
 #endif
 
@@ -211,12 +207,6 @@ struct DialogLauncher: ParsableCommand {
         }
         
         if link {
-#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
-            // The Managed package installs no link. The command is on PATH
-            // through /etc/paths.d/dialog, which names this bundle's MacOS folder.
-            fputs("No link is created: /etc/paths.d/dialog puts managednotificationsdialog on PATH.\n", stdout)
-            throw ExitCode(0)
-#else
             // check if we are root
             if getuid() != 0 {
                 fputs("ERROR: Must run as root to create symlink.\n", stderr)
@@ -254,7 +244,6 @@ struct DialogLauncher: ParsableCommand {
             }
             // exit as we don't want to continue launching
             throw ExitCode(0)
-#endif
         }
 
         // loop through looking for the command file path
@@ -334,10 +323,8 @@ struct DialogLauncher: ParsableCommand {
 
     private func windowRenderer(notification: Bool) -> (binary: String, arguments: [String]) {
 #if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
-        // Explicit banner and alert styles have already routed to the managed
-        // renderer above. The managed policy can migrate native
-        // notifications without a style to the current executable.
-        if !notification || useManagedNativeNotifications() {
+        // The Managed app renders windows and every notification itself.
+        if ManagedNotificationRouting.appIsItsOwnRenderer {
             return (resolvedExecutablePath(), ["--render"])
         }
 #endif
@@ -346,24 +333,8 @@ struct DialogLauncher: ParsableCommand {
             return (bundle.appendingPathComponent("Contents/MacOS/\(appName)").path, [])
         }
         fputs("Could not locate app bundle.\n", stderr)
-#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
-        // Name the engine's place in the running bundle so the error that
-        // follows says where it should have been.
-        let enclosing = enclosingAppBundle() ?? URL(fileURLWithPath: resolvedExecutablePath())
-        return (enclosing.appendingPathComponent("\(Self.engineSubpath)/Contents/MacOS/Dialog").path, [])
-#else
         return ("/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog", [])
-#endif
     }
-
-#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
-    private func useManagedNativeNotifications() -> Bool {
-        let domain = "au.csiro.dialog" as CFString
-        let setting = "UseManagedNativeNotifications" as CFString
-        guard CFPreferencesAppValueIsForced(setting, domain) else { return false }
-        return (CFPreferencesCopyAppValue(setting, domain) as? Bool) == true
-    }
-#endif
 
     // Helper function to get the current console user and UID
     func getConsoleUserInfo() -> (username: String, userID: UInt32) {
@@ -529,20 +500,12 @@ struct DialogLauncher: ParsableCommand {
     
     func findAppBundlePath() -> URL? {
 #if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
-        // The Dialog engine and the notification helpers nested in it keep
-        // their own bundle identities, and ship inside the running Managed app.
-        guard let managed = enclosingAppBundle() else { return nil }
-        let engine = managed.appendingPathComponent(Self.engineSubpath, isDirectory: true)
-        return FileManager.default.fileExists(atPath: engine.path) ? engine : nil
+        // The Managed app has no separate Dialog bundle to find.
+        return nil
 #else
         return enclosingAppBundle()
 #endif
     }
-
-#if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
-    /// Where the Dialog engine sits inside the Managed app bundle.
-    static let engineSubpath = "Contents/Helpers/Dialog.app"
-#endif
 
     private func enclosingAppBundle() -> URL? {
         var current = URL(fileURLWithPath: resolvedExecutablePath())

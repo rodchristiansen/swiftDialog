@@ -11,14 +11,13 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-source_scripts="$here/../../dialog/Package/Scripts"
+source_scripts="$here/Scripts"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 scripts="$work/scripts"
 mkdir -p "$scripts"
 cp "$source_scripts/preinstall" "$source_scripts/postinstall" "$scripts/"
-printf 'receipt=au.csiro.dialogcli\nminimum=14\n' > "$scripts/variant"
 bash -n "$scripts/preinstall"
 bash -n "$scripts/postinstall"
 
@@ -108,7 +107,8 @@ ln -s "$root/elsewhere" "$root/Library/Application Support/Dialog"
 check "symlinked-support: postinstall exits 0" run_postinstall "$root"
 check "symlinked-support: nothing behind the link is removed" test -d "$root/elsewhere/Dialog.app"
 
-# No install script creates a link or names the old command path as a target.
+# The gate is macOS 15, and no install script creates a link.
+check "preinstall requires macOS 15" grep -q -x 'minimum=15' "$scripts/preinstall"
 check "postinstall creates no link" bash -c '! grep -Eq "(^|[^a-z])ln( |$)" "$1"' _ "$scripts/postinstall"
 
 if [ "$failures" -gt 0 ]; then

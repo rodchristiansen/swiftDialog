@@ -57,16 +57,24 @@ struct InstalledDialog: Equatable, Sendable {
     let commandInstalled: Bool
     /// True when `/etc/paths.d/dialog` names this app's `Contents/MacOS` folder.
     let commandOnPath: Bool
+    /// The app's own version. The app is the command and the renderer, so
+    /// there is no other version to report.
     let appVersion: String?
 
     static func current(bundle: Bundle = .main, fileManager fm: FileManager = .default,
                         pathsFile: String = DialogConstants.pathsFile) -> InstalledDialog {
-        let info = NSDictionary(contentsOfFile: DialogConstants.enginePath(bundle: bundle) + "/Contents/Info.plist")
         return InstalledDialog(
             commandInstalled: fm.isExecutableFile(atPath: DialogConstants.commandPath(bundle: bundle)),
             commandOnPath: pathsFileNames(DialogConstants.commandDirectory(inApp: bundle.bundleURL), in: pathsFile),
-            appVersion: info?["CFBundleShortVersionString"] as? String
+            appVersion: version(of: bundle.infoDictionary)
         )
+    }
+
+    /// "2026.10.06 (1342)" from an Info.plist's short version and build number.
+    static func version(of info: [String: Any]?) -> String? {
+        guard let marketing = info?["CFBundleShortVersionString"] as? String else { return nil }
+        guard let build = info?["CFBundleVersion"] as? String else { return marketing }
+        return "\(marketing) (\(build))"
     }
 
     /// Whether the paths.d file at `pathsFile` has `directory` as one of its lines.

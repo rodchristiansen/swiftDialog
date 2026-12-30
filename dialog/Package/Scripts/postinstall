@@ -1,75 +1,57 @@
 #!/bin/bash
 
-# Everything the package installs is inside Managed Notifications Dialog.app,
-# plus /etc/paths.d/dialog, which puts the app's Contents/MacOS folder on PATH
-# so `managednotificationsdialog` runs the real executable with no link or
-# wrapper in between. This script writes that file, removes what older builds
-# left outside the app, and keeps the root log folder root-only.
-#
-# The release workflow writes `variant` beside this script with the package's
-# receipt id and its minimum macOS.
+dialog_root="${3}Library/Application Support/Dialog"
+iconfile="${dialog_root}/Dialog.png"
+dialogbundle="${dialog_root}/Dialog.app"
+localisedbundle="${dialog_root}/Dialog.localized/Dialog.app"
+dialogbinary="${dialogbundle}/Contents/MacOS/Dialog"
+dialogcli="${dialogbundle}/Contents/MacOS/dialogcli"
+log_file="${dialog_root}/postinstall.log"
 
-receipt=au.csiro.dialogcli
-variant="$(/usr/bin/dirname "$0")/variant"
-# shellcheck disable=SC1090
-[ -f "${variant}" ] && . "${variant}"
+write_to_log() {
+    local message="$1"
+    local date="$(date +'%Y-%m-%d %H:%M:%S')"
+    echo "[${date}] ${message}" >> "${log_file}"
+}
 
-target="${3%/}"
-app="/Applications/Utilities/Managed Notifications Dialog.app"
-dialog_root="${target}/Library/Application Support/Dialog"
+write_to_log "swiftDialog postinstall started"
+write_to_log "Installed version: $("${dialogbinary}" --version)"
 
-# PATH entry. The payload carries the same file; writing it here repairs one
-# that was edited or removed.
-paths_dir="${target}/etc/paths.d"
-/bin/mkdir -p "${paths_dir}" || exit 1
-printf '%s\n' "${app}/Contents/MacOS" > "${paths_dir}/dialog" || exit 1
-/usr/sbin/chown root:wheel "${paths_dir}/dialog" 2>/dev/null
-/bin/chmod 644 "${paths_dir}/dialog"
-
-# Older builds put a `dialog` command in /usr/local/bin: a link into Dialog.app
-# or into this app, and before that a short wrapper script that started
-# Dialog.app. Remove it only when it is one of those; anything else there
-# belongs to someone else and stays.
-link="${target}/usr/local/bin/dialog"
-old_bundle="/Library/Application Support/Dialog/Dialog.app"
-old_localised="/Library/Application Support/Dialog/Dialog.localized/Dialog.app"
-if [ -L "${link}" ]; then
-  destination=$(/usr/bin/readlink "${link}")
-  case "${destination}" in
-    "${app}/"*|"${old_bundle}/"*|"${old_localised}/"*)
-      /bin/rm -f "${link}" && echo "Removed ${link} -> ${destination}"
-      ;;
-    *)
-      echo "Left ${link} in place: it points to ${destination}."
-      ;;
-  esac
-elif [ -f "${link}" ]; then
-  size=$(/usr/bin/stat -f %z "${link}")
-  if [ "${size}" -le 4096 ] && [ "$(/usr/bin/head -c 2 "${link}")" = '#!' ] && \
-     /usr/bin/grep -q -F "${old_bundle}/Contents/MacOS/" "${link}"; then
-    /bin/rm -f "${link}" && echo "Removed the old wrapper script ${link}"
-  else
-    echo "Left ${link} in place: it is not a file this package installed."
-  fi
+# Check what the latest available version is and records it in the install log
+# fetches json from swiftdialog.app
+# json format is {"version":"x.y.z","released":"yyyy-mm-ddThh:mm:ssZ"}
+sd_json_data=$(/usr/bin/curl -sL https://beta.swiftdialog.app/version.json)
+sd_latest_version=$(echo $sd_json_data | /usr/bin/jq -r '.version' 2>/dev/null)
+sd_release_date=$(echo $sd_json_data | /usr/bin/jq -r '.released' 2>/dev/null)
+if [[ -n $sd_latest_version ]]; then
+    write_to_log "Latest release : $sd_latest_version"
+    write_to_log "Release date   : $(date -jf "%Y-%m-%dT%H:%M:%SZ" "$sd_release_date" "+%Y-%m-%d")"
+else
+    write_to_log "Latest version could not be determined."
 fi
 
-# The Dialog engine used to be installed as its own bundle. It now ships inside
-# the app, so remove the old bundle and the localised folder an install over a
-# changed bundle id could leave. Icons, keys and anything else in the Dialog
-# support folder are not touched.
-if [ -d "${dialog_root}" ] && [ ! -L "${dialog_root}" ]; then
-  for old in "${dialog_root}/Dialog.app" "${dialog_root}/Dialog.localized/Dialog.app"; do
-    if [ -e "${old}" ] || [ -L "${old}" ]; then
-      /bin/rm -rf "${old}" && echo "Removed ${old}"
+# Check for Dialog.localized. If it exists we need to move a few things
+
+if [[ -e "${localisedbundle}" ]]; then
+    write_to_log "Localised bundle found. Probably becasue the bundleID of Dialog.app changed"
+    if [[ -e "${dialogbundle}" ]]; then
+        write_to_log "Old Dialog bundle found. Removing"
+        rm -r "${dialogbundle}"
     fi
-  done
-  localised="${dialog_root}/Dialog.localized"
-  if [ -d "${localised}" ] && [ ! -L "${localised}" ]; then
-    # Finder's name table for the folder, then the folder itself if that
-    # leaves it empty.
-    /bin/rm -rf "${localised}/.localized"
-    /bin/rmdir "${localised}" 2>/dev/null && echo "Removed ${localised}"
-  fi
+    write_to_log "Moving ${localisedbundle} to ${dialogbundle}"
+    mv "${localisedbundle}" "${dialogbundle}"
+    write_to_log "Moved. Hopefully we're good now"
+    rm -r "${dialog_root}/Dialog.localized"
+fi
+
+if [[ -e "${iconfile}" ]] && [[ -e "${dialogbundle}" ]]; then
+    write_to_log "Icon file detected. Updating dialog icon"
+    "${dialogbinary}" --seticon "${iconfile}" >> "${log_file}"
+    if [[ $? == 0 ]]; then
+        write_to_log "Icon update success"
+    else
+        write_to_log "Icon update failed"
+    fi
 fi
 
 # dialog's root log folder belongs to root alone: root:wheel 0755, files 0644.
@@ -79,7 +61,7 @@ fi
 # folder level is made root's before anything inside it is read, so nothing
 # can be swapped in mid-walk, then symlinks, hard-linked files and anything
 # else that is not a plain file are removed and the files reset to 0644.
-logs_parent="${target}/Library/Managed Notifications"
+logs_parent="/Library/Managed Notifications"
 logs="${logs_parent}/logs"
 logs_ok=1
 for dir in "${logs_parent}" "${logs}"; do
@@ -103,18 +85,7 @@ if [ "${logs_ok}" = 1 ]; then
     -exec /usr/sbin/chown -h root:wheel {} + -exec /bin/chmod -h 644 {} +
 fi
 
-if [ -z "${target}" ]; then
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister "${app}" 2>/dev/null || true
-fi
+# create /usr/local/bin/dialog symlink
+"${dialogcli}" --link >> "${log_file}"
 
-# The window used to ship in its own package. This package now owns the
-# app, so drop that receipt rather than leave two packages claiming it.
-/usr/sbin/pkgutil --volume "${target:-/}" --pkg-info au.csiro.dialog.gui >/dev/null 2>&1 && \
-  /usr/sbin/pkgutil --volume "${target:-/}" --forget au.csiro.dialog.gui >/dev/null 2>&1
-# Keep a compatibility install from satisfying the unified receipt
-# when the Mac later upgrades to a supported OS.
-if [ "${receipt}" = au.csiro.dialogcli ]; then
-  /usr/sbin/pkgutil --volume "${target:-/}" --pkg-info au.csiro.dialogcli.compat >/dev/null 2>&1 && \
-    /usr/sbin/pkgutil --volume "${target:-/}" --forget au.csiro.dialogcli.compat >/dev/null 2>&1
-fi
-exit 0
+write_to_log "swiftDialog postinstall complete"

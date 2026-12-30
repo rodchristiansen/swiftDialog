@@ -29,12 +29,13 @@ LaunchDaemon or an installer script, calls the executable by its full path:
 "/Applications/Utilities/Managed Notifications Dialog.app/Contents/MacOS/managednotificationsdialog" --title "Hello" --message "It works"
 ```
 
-The Dialog engine is nested at `Contents/Helpers/Dialog.app`, with its
-`Dialog Alert.app` and `Dialog Banner.app` helpers inside it. They stay separate
-bundles because macOS files a notification under the bundle that sent it:
-notification settings and profiles written for `au.csiro.dialog`,
-`au.csiro.dialog.notifier.alert` and `au.csiro.dialog.notifier.banner` keep
-applying. The app finds them relative to its own bundle.
+The app holds that one executable and no other app. It shows every window and
+every notification itself: `--notification` with no style is a native
+notification sent by the app, `--style banner` and `--style alert` are the
+app's own banner and alert, and any other style is shown as a banner. All of
+them are filed under the app's bundle id, `au.csiro.dialog.gui`, so notification
+settings and profiles name that id. There is no `Dialog.app`, `Dialog Alert.app`
+or `Dialog Banner.app`, and the package is for macOS 15 and later.
 
 Upgrading from an older build removes what it left outside the app: the
 `/usr/local/bin/dialog` link (or the wrapper script before it) and
@@ -58,23 +59,30 @@ that this package did not install is left alone, and so is everything else in
 The window runs `dialog` as the signed-in user, which is how dialog always runs
 its windows, so nothing privileged is installed for it.
 
-Build and test:
+Test:
 
 ```
 swift test
 ```
 
+The app is built from the Xcode project with `-DUNIFIED_MANAGED_DIALOG`, which
+compiles the window, the command and the renderer into one binary:
+
 ```
-make app
+xcodebuild -project ../dialog.xcodeproj -scheme "Dialog App Bundle" -configuration Release -derivedDataPath ../build-unified -arch arm64 CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='$(inherited) -DUNIFIED_MANAGED_DIALOG' build
+```
+
+```
+make app layout RENDERER_APP="$PWD/../build-unified/Build/Products/Release/Dialog.app"
 ```
 
 `make app` leaves the bundle in `build/pkg-root`, where the release workflow
-picks it up. Set `ENGINE_APP` to a built `Dialog.app` to nest the engine, and
-`SIGNING_IDENTITY_APP` to sign the bundle. `make layout` checks the result.
+picks it up. Set `SIGNING_IDENTITY_APP` to sign it. `make layout` fails if the
+bundle holds any executable other than `managednotificationsdialog`.
 
-The package scripts are `dialog/Package/Scripts/preinstall` and `postinstall`.
+The package scripts are `Package/Scripts/preinstall` and `postinstall`.
 This runs them against scratch folders and checks what they leave:
 
 ```
-bash Tests/package-scripts.sh
+bash Package/test-scripts.sh
 ```

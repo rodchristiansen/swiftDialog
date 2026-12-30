@@ -1,0 +1,12 @@
+#!/bin/bash
+
+# Refuses a Mac older than macOS 15, the oldest the app runs on.
+
+minimum=15
+
+current=$(/usr/bin/sw_vers -productVersion)
+if [ "${current%%.*}" -lt "${minimum}" ]; then
+  echo "This package requires macOS ${minimum} or later; this Mac runs ${current}." >&2
+  exit 1
+fi
+exit 0

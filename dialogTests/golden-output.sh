@@ -23,7 +23,6 @@
 # Binary selection (first match wins):
 #   $DIALOG_BIN environment variable
 #   a Dialog.app built into DerivedData (searched)
-#   the engine nested in /Applications/Utilities/Managed Notifications Dialog.app
 #   /Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog
 #   /usr/local/bin/dialog
 #
@@ -70,7 +69,6 @@ find_dialog_bin() {
         [ -x "$dd" ] && { echo "$dd"; return 0; }
     done
     for dd in \
-        "/Applications/Utilities/Managed Notifications Dialog.app/Contents/Helpers/Dialog.app/Contents/MacOS/Dialog" \
         "/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog" \
         "/usr/local/bin/dialog"; do
         [ -x "$dd" ] && { echo "$dd"; return 0; }

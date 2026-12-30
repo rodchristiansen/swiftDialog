@@ -6,7 +6,6 @@ on:
       - 'ManagedNotificationsDialog/**'
       - 'Package.swift'
       - 'dialogcli/**'
-      - 'dialog/Package/Scripts/**'
       - '.github/workflows/managed-notifications-dialog.yml'
   push:
     branches: [main]
@@ -14,7 +13,6 @@ on:
       - 'ManagedNotificationsDialog/**'
       - 'Package.swift'
       - 'dialogcli/**'
-      - 'dialog/Package/Scripts/**'
 
 jobs:
   test:
@@ -43,11 +41,22 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --show-sdk-version
-      - name: Test and build the app
+      - name: Test
         run: |
           set -euo pipefail
           xcrun --show-sdk-version
           swift test
-          make app layout
+      # The app is the Xcode project's unified build, the same one the release
+      # ships, checked for holding a single executable.
+      - name: Build the app and check its layout
+        working-directory: .
+        run: |
+          set -euo pipefail
+          xcodebuild -project dialog.xcodeproj -scheme "Dialog App Bundle" -configuration Release \
+            -derivedDataPath ./build-unified -arch arm64 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            OTHER_SWIFT_FLAGS='$(inherited) -DUNIFIED_MANAGED_DIALOG' build
+          make -C ManagedNotificationsDialog app layout \
+            RENDERER_APP="$PWD/build-unified/Build/Products/Release/Dialog.app"
       - name: Test the package scripts against a scratch root
-        run: bash Tests/package-scripts.sh
+        run: bash Package/test-scripts.sh

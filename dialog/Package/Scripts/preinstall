@@ -1,17 +1,17 @@
-#!/bin/bash
+#!/bin/sh
 
-# Refuses a Mac older than the package was built for. The release workflow
-# writes `variant` beside this script with the package's receipt id and its
-# minimum macOS.
+#  preinstall.sh
+#  dialog
+#
+#  Created by Bart E Reardon on 5/8/2023.
+#  
+dialog_root="$3/Library/Application Support/Dialog"
+dialogbundle="${dialog_root}/Dialog.app"
 
-minimum=14
-variant="$(/usr/bin/dirname "$0")/variant"
-# shellcheck disable=SC1090
-[ -f "${variant}" ] && . "${variant}"
+# If there is a previous install we want to remove it first
+# Usually wouldn't be an issue but we changed the bundle identifier
+# and installer doesn't seem to like that
 
-current=$(/usr/bin/sw_vers -productVersion)
-if [ "${current%%.*}" -lt "${minimum}" ]; then
-  echo "This package requires macOS ${minimum} or later; this Mac runs ${current}." >&2
-  exit 1
+if [ -e "$dialogbundle" ]; then
+    rm -r "$dialogbundle"
 fi
-exit 0

@@ -7,11 +7,10 @@
 # unsigned, as the public release does. The app runs dialog as the signed-in
 # user, so there is no privileged helper to install.
 #
-# ENGINE_APP is a built Dialog.app. It is nested at Contents/Helpers/Dialog.app
-# so the engine and its alert and banner helper apps keep their own bundle
-# identities for notifications while nothing is installed outside this bundle.
-# Its dialogcli launcher is left out: Contents/MacOS/managednotificationsdialog
-# is the one command.
+# RENDERER_APP is required: the Dialog.app the Xcode project builds with
+# -DUNIFIED_MANAGED_DIALOG. Its executable is the window, the command and the
+# renderer in one, and becomes Contents/MacOS/managednotificationsdialog, the
+# only executable in the bundle. No other app is nested inside.
 #
 
 -include .env
@@ -28,10 +27,6 @@ APP_BUNDLE_PATH = Applications/Utilities/Managed Notifications Dialog.app
 APP_CONTENTS = $(PKG_ROOT)/$(APP_BUNDLE_PATH)/Contents
 GUI_BINARY_NAME = managednotificationsdialog
 APP_IDENTIFIER = au.csiro.dialog.gui
-ENGINE_DEST = $(APP_CONTENTS)/Helpers/Dialog.app
-
-# The output path differs between toolchains, so ask SwiftPM for it.
-SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --show-bin-path)
 
 # The app icon is an Icon Composer bundle. actool compiles it into Assets.car,
 # which holds the macOS 26 icon with its light and dark appearances, and a
@@ -52,16 +47,10 @@ all: app
 SDK_VERSION := $(shell xcrun --show-sdk-version)
 # The version is stamped after linking with vtool, because linker flags passed
 # through some SwiftPM builds reach clang without -Xlinker on some Xcodes.
-ifeq ($(RENDERER_APP),)
-DEPLOYMENT_TARGET = 14.0
-APP_BUILD = build
-APP_SOURCE_BINARY = $(SWIFT_BUILD_DIR)/managednotificationsdialog
-else
 DEPLOYMENT_TARGET = 15.0
 APP_SOURCE_BINARY = $(RENDERER_APP)/Contents/MacOS/Dialog
 # Compile the Managed icon and the renderer's colours into the same Assets.car.
 RENDERER_ASSETS = ../dialog/Assets.xcassets
-endif
 
 build:
 	swift build -c release --arch arm64
@@ -98,13 +87,13 @@ icon:
 		cp "$(ICON_BUILD_DIR)/$$out" "$(APP_CONTENTS)/Resources/$$out"; \
 	done
 
-app: $(APP_BUILD)
+app:
+	@test -x "$(APP_SOURCE_BINARY)" || { \
+		echo "error: set RENDERER_APP to the Dialog.app built with -DUNIFIED_MANAGED_DIALOG" >&2; exit 1; }
 	@rm -rf "$(PKG_ROOT)"
 	@mkdir -p "$(APP_CONTENTS)/MacOS" "$(APP_CONTENTS)/Resources"
-ifneq ($(RENDERER_APP),)
 	@vtool -show-build "$(APP_SOURCE_BINARY)" | grep -Eq 'minos +15[.]0$$'
 	@ditto "$(RENDERER_APP)/Contents/Resources" "$(APP_CONTENTS)/Resources"
-endif
 	@cp "$(APP_SOURCE_BINARY)" "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)"
 	@test "$$(lipo -archs "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)")" = arm64
 	@chmod 755 "$(APP_CONTENTS)/MacOS/"*
@@ -117,19 +106,7 @@ endif
 	     -e 's/{{DEPLOYMENT_TARGET}}/$(DEPLOYMENT_TARGET)/g' \
 	     packaging/resources/Info.plist.template > "$(APP_CONTENTS)/Info.plist"
 	@$(MAKE) --no-print-directory icon
-ifneq ($(ENGINE_APP),)
-	@test -x "$(ENGINE_APP)/Contents/MacOS/Dialog" || { echo "error: no Dialog engine at $(ENGINE_APP)" >&2; exit 1; }
-	@mkdir -p "$(APP_CONTENTS)/Helpers"
-	@ditto "$(ENGINE_APP)" "$(ENGINE_DEST)"
-	@rm -f "$(ENGINE_DEST)/Contents/MacOS/dialogcli"
-	@echo "Nested the Dialog engine at Contents/Helpers/Dialog.app"
-endif
 ifneq ($(SIGNING_IDENTITY_APP),)
-	@if [ -d "$(ENGINE_DEST)" ]; then \
-		find "$(ENGINE_DEST)/Contents/Helpers" -maxdepth 1 -name '*.app' -print0 2>/dev/null | \
-			xargs -0 -n 1 codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp && \
-		codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp "$(ENGINE_DEST)"; \
-	fi
 	@codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp \
 		--identifier $(APP_IDENTIFIER) "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
 	@echo "Signed app bundle"
@@ -140,18 +117,19 @@ endif
 verify:
 	@codesign --verify --strict --verbose=2 "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
 
-# The bundle's top-level command is one executable. With an engine nested, its
-# launcher is gone and its helper apps are present.
+# managednotificationsdialog is the only executable in the bundle: no second
+# command, no nested app, no helper. Frameworks and dylibs are not executables
+# and are allowed.
 layout:
-	@test "$$(ls "$(APP_CONTENTS)/MacOS")" = "$(GUI_BINARY_NAME)" || { echo "error: Contents/MacOS holds more than $(GUI_BINARY_NAME)" >&2; exit 1; }
-	@if [ -d "$(ENGINE_DEST)" ]; then \
-		test ! -e "$(ENGINE_DEST)/Contents/MacOS/dialogcli" && \
-		test -x "$(ENGINE_DEST)/Contents/MacOS/Dialog" && \
-		test -x "$(ENGINE_DEST)/Contents/Helpers/Dialog Alert.app/Contents/MacOS/Dialog Alert" && \
-		test -x "$(ENGINE_DEST)/Contents/Helpers/Dialog Banner.app/Contents/MacOS/Dialog Banner" || \
-		{ echo "error: the nested Dialog engine is incomplete" >&2; exit 1; }; \
-	fi
-	@echo "Bundle layout is correct"
+	@test "$$(ls "$(APP_CONTENTS)/MacOS")" = "$(GUI_BINARY_NAME)" || { \
+		echo "error: Contents/MacOS holds more than $(GUI_BINARY_NAME)" >&2; exit 1; }
+	@nested=$$(find "$(APP_CONTENTS)" -name '*.app'); \
+	[ -z "$$nested" ] || { echo "error: apps nested in the bundle:" >&2; echo "$$nested" >&2; exit 1; }
+	@[ ! -e "$(APP_CONTENTS)/Helpers" ] || { echo "error: the bundle has a Contents/Helpers folder" >&2; exit 1; }
+	@extra=$$(find "$(APP_CONTENTS)" -type f ! -path "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)" -print0 | \
+		xargs -0 file | grep -E 'Mach-O.* executable' || true); \
+	[ -z "$$extra" ] || { echo "error: executables other than $(GUI_BINARY_NAME):" >&2; echo "$$extra" >&2; exit 1; }
+	@echo "Bundle layout is correct: one executable"
 
 clean:
 	@rm -rf $(BUILD_DIR) .build

@@ -136,7 +136,7 @@ struct SettingsView: View {
                     warn: !installed.commandInstalled)
             infoRow("On PATH", installed.commandOnPath ? DialogConstants.pathsFile : "Not set by \(DialogConstants.pathsFile)",
                     warn: !installed.commandOnPath)
-            infoRow("Dialog engine version", installed.appVersion ?? "Not installed", warn: installed.appVersion == nil)
+            infoRow("Version", installed.appVersion ?? "Unknown", warn: installed.appVersion == nil)
         }
     }
 
