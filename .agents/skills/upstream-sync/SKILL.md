@@ -173,7 +173,8 @@ mistaken for the fork's branch. Do the same by hand: do not run
 
 `sync status` lists upstream tags in groups: version tags whose commit is
 already in `origin/main`, which may be pushed; version tags not merged yet,
-which must not be; and tags that are not version tags, which are never pushed.
+which must not be; and tags that are not version tags, or that are shaped like
+the fork's own release names, which are never pushed.
 Push one tag from the first group by name, to `origin` only.
 
 ```
@@ -290,6 +291,8 @@ The release workflow then builds the unsigned package. What it guards:
 
 - **Only fork release tags run.** The trigger matches the date pattern, and the
   first step fails for any other ref.
+- **Only merged code is released.** The tagged commit must be reachable from
+  the fork's default branch, or the workflow stops before building.
 - **The upstream reference is valid.** `.agents/upstream.json` is read through
   `upstream-record`, which refuses a repository, tag or sha outside a strict
   pattern, so a crafted value cannot reach a shell, the Info.plist or the

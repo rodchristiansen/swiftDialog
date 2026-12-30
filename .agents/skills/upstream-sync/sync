@@ -44,14 +44,19 @@ upstream_ref="refs/remotes/upstream/$upstream_branch"
 upstream_tags="refs/upstream-tags"
 # What an upstream release tag looks like: v3.1.1, v3.2.0b1, v3.0.0-MSA.
 upstream_version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9._-]*$'
+# What the fork's own release tags look like. An upstream tag of this shape is
+# never treated as an upstream version: on origin it would start a fork release.
+fork_release_pattern='^(pilot-)?v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$'
 
 slug_of() {
   printf '%s' "$1" | sed -e 's|\.git$||' -e 's|.*[:/]\([^/]*/[^/]*\)$|\1|'
 }
 
-# True for a name that is safe to use and shaped like an upstream version.
+# True for a name that is safe to use, shaped like an upstream version, and
+# not shaped like one of the fork's own release tags.
 is_upstream_version_tag() {
-  "$here/upstream-record" --check-tag "$1" 2>/dev/null && [[ "$1" =~ $upstream_version_pattern ]]
+  "$here/upstream-record" --check-tag "$1" 2>/dev/null &&
+    [[ "$1" =~ $upstream_version_pattern ]] && ! [[ "$1" =~ $fork_release_pattern ]]
 }
 
 # Only ever run in the fork. A checkout whose origin is upstream is refused.
@@ -125,10 +130,10 @@ report_upstream_tags() {
   origin_tags=$(git -C "$root" ls-remote --tags origin | sed -n 's|.*refs/tags/||p' | grep -v '\^{}$' || true)
   while IFS= read -r tag; do
     [ -n "$tag" ] || continue
-    if ! is_upstream_version_tag "$tag"; then
-      other="$other  $tag"$'\n'
-    elif printf '%s\n' "$origin_tags" | grep -q -x -F -- "$tag"; then
+    if printf '%s\n' "$origin_tags" | grep -q -x -F -- "$tag"; then
       continue
+    elif ! is_upstream_version_tag "$tag"; then
+      other="$other  $tag"$'\n'
     elif git -C "$root" merge-base --is-ancestor "$upstream_tags/$tag" "$origin_ref"; then
       pushable="$pushable  $tag"$'\n'
     else
@@ -140,7 +145,7 @@ report_upstream_tags() {
   echo "Upstream tags not merged yet - do not push:"
   if [ -n "$waiting" ]; then printf '%s' "$waiting"; else echo "  none"; fi
   if [ -n "$other" ]; then
-    echo "Upstream tags that are not version tags - do not push:"
+    echo "Upstream tags that are not version tags, or look like fork releases - do not push:"
     printf '%s' "$other"
   fi
   echo "This helper pushes nothing. Tags go to origin only, never to upstream."

@@ -51,9 +51,13 @@ echo one > "$work/seed/file.txt"
 git -C "$work/seed" add file.txt
 git -C "$work/seed" commit -q -m "first"
 git -C "$work/seed" tag v1.0.0
+# Upstream tags shaped like the fork's own release names, on a commit the fork
+# already has. Being merged must not make them pushable.
+git -C "$work/seed" tag v2026.10.06.1522
+git -C "$work/seed" tag pilot-v2026.10.06.1522
 released=$(git -C "$work/seed" rev-parse HEAD)
 git clone -q --bare "$work/seed" "$work/example/fork.git"
-git -C "$work/example/fork.git" tag -d v1.0.0 >/dev/null
+git -C "$work/example/fork.git" tag -d v1.0.0 v2026.10.06.1522 pilot-v2026.10.06.1522 >/dev/null
 echo two >> "$work/seed/file.txt"
 git -C "$work/seed" commit -q -am "second"
 git -C "$work/seed" tag v1.1.0
@@ -95,6 +99,11 @@ section() {
 pushable=$(section "^Upstream tags already merged")
 waiting=$(section "^Upstream tags not merged yet")
 other=$(section "^Upstream tags that are not version tags")
+check "the date-shaped upstream tags are on a merged commit" \
+  git merge-base --is-ancestor refs/upstream-tags/v2026.10.06.1522 refs/remotes/origin/main
+refuse "a merged upstream tag shaped like a fork release is never pushable" grep -q '2026.10.06.1522' <<<"$pushable"
+check "a tag shaped like a fork release is reported as do not push" grep -q -x '  v2026.10.06.1522' <<<"$other"
+check "a tag shaped like a fork pilot release is reported as do not push" grep -q -x '  pilot-v2026.10.06.1522' <<<"$other"
 
 check "a tag already in the fork's main is pushable" grep -q -x '  v1.0.0' <<<"$pushable"
 check "an unmerged tag is not pushable" grep -q -x '  v1.1.0' <<<"$waiting"
@@ -113,7 +122,7 @@ check "origin's branch still resolves to the fork's commit" \
   test "$(git rev-parse refs/remotes/origin/main)" = "$(git rev-parse HEAD)"
 check "pushing to upstream is disabled" test "$(git remote get-url --push upstream)" = "no-push-to-upstream"
 
-for name in main origin/main refs/heads/main release-notes "v1; touch $work/canary" "--help" ""; do
+for name in main origin/main refs/heads/main release-notes v2026.10.06.1522 pilot-v2026.10.06.1522 "v1; touch $work/canary" "--help" ""; do
   refuse "start refuses [$name]" "$sync" start "$name"
 done
 refuse "start refuses a version upstream does not have" "$sync" start v9.9.9

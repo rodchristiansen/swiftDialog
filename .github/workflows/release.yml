@@ -27,6 +27,25 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A release is cut from code that has been merged. The tagged commit must
+      # be reachable from the fork's default branch, fetched here by its full
+      # ref name; a tag on anything else stops before the build.
+      - name: Refuse a tag that is not on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$DEFAULT_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && "$DEFAULT_BRANCH" != *..* ]] || {
+            echo "::error::Unexpected default branch name."; exit 1; }
+          default_ref="refs/remotes/origin/$DEFAULT_BRANCH"
+          git fetch --quiet --no-tags origin "+refs/heads/$DEFAULT_BRANCH:$default_ref"
+          tagged=$(git rev-parse --verify -q "HEAD^{commit}")
+          if ! git merge-base --is-ancestor "$tagged" "$default_ref"; then
+            echo "::error::$GITHUB_REF_NAME names a commit that is not on $DEFAULT_BRANCH. Merge it first."
+            exit 1
+          fi
       # Every macOS job builds with Xcode 27, which the app icons need: an older
       # actool drops their light and dark appearances. The xcode-27 image ships
       # it; stop here if it is gone rather than build with another Xcode.
