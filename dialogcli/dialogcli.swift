@@ -30,11 +30,7 @@ private func argPresent(_ flag: String, in args: [String]) -> Bool {
 
 #if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
 func managedNotificationStyle(_ style: String) -> String {
-    switch style {
-    case "banner": return "pseudo-banner"
-    case "alert": return "pseudo-alert"
-    default: return style
-    }
+    ManagedNotificationRouting.style(style)
 }
 #endif
 
@@ -327,10 +323,8 @@ struct DialogLauncher: ParsableCommand {
 
     private func windowRenderer(notification: Bool) -> (binary: String, arguments: [String]) {
 #if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
-        // Explicit banner and alert styles have already routed to the managed
-        // renderer above. The managed policy can migrate native
-        // notifications without a style to the current executable.
-        if !notification || useManagedNativeNotifications() {
+        // The Managed app renders windows and every notification itself.
+        if ManagedNotificationRouting.appIsItsOwnRenderer {
             return (resolvedExecutablePath(), ["--render"])
         }
 #endif
@@ -341,15 +335,6 @@ struct DialogLauncher: ParsableCommand {
         fputs("Could not locate app bundle.\n", stderr)
         return ("/Library/Application Support/Dialog/Dialog.app/Contents/MacOS/Dialog", [])
     }
-
-#if UNIFIED_MANAGED_DIALOG && DIALOG_RENDERER_TARGET
-    private func useManagedNativeNotifications() -> Bool {
-        let domain = "au.csiro.dialog" as CFString
-        let setting = "UseManagedNativeNotifications" as CFString
-        guard CFPreferencesAppValueIsForced(setting, domain) else { return false }
-        return (CFPreferencesCopyAppValue(setting, domain) as? Bool) == true
-    }
-#endif
 
     // Helper function to get the current console user and UID
     func getConsoleUserInfo() -> (username: String, userID: UInt32) {
@@ -515,10 +500,8 @@ struct DialogLauncher: ParsableCommand {
     
     func findAppBundlePath() -> URL? {
 #if MANAGED_DIALOG_LAUNCHER || UNIFIED_MANAGED_DIALOG
-        // Keep the renderer and the native notification identities at their
-        // installed location while the CLI entry point moves to the Managed app.
-        let renderer = URL(fileURLWithPath: "/Library/Application Support/Dialog/Dialog.app", isDirectory: true)
-        return FileManager.default.fileExists(atPath: renderer.path) ? renderer : nil
+        // The Managed app has no separate Dialog bundle to find.
+        return nil
 #else
         return enclosingAppBundle()
 #endif

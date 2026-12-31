@@ -13,8 +13,18 @@ enum DialogConstants {
     static let preferenceDomain = "au.csiro.dialog"
     /// Key names dialog accepts for the authorisation key, in the order it reads them.
     static let authorisationKeyNames = ["AuthorisationKey", "AuthorizationKey", "AuthKey", "Key"]
-    static let commandPath = "/usr/local/bin/dialog"
-    static let appPath = "/Library/Application Support/Dialog/Dialog.app"
+    /// The command scripts call. It is this app's own executable.
+    static let commandName = "managednotificationsdialog"
+    /// The file that puts the app's `Contents/MacOS` folder on PATH.
+    static let pathsFile = "/etc/paths.d/dialog"
+    /// The running app's executable, which is also the command.
+    static func commandPath(bundle: Bundle = .main) -> String {
+        bundle.executableURL?.path ?? bundle.bundleURL.appendingPathComponent("Contents/MacOS/\(commandName)").path
+    }
+    /// The folder `pathsFile` should name for `app`.
+    static func commandDirectory(inApp app: URL) -> String {
+        app.appendingPathComponent("Contents/MacOS").path
+    }
     /// Where dialog logs when it runs as root. Only root writes here.
     static let sharedLogsDirectory = "/Library/Managed Notifications/logs"
     /// Where dialog logs when it runs as a user, relative to that user's home.
@@ -136,6 +146,31 @@ enum DialogOutcome: Equatable, Sendable {
         case .keyRequired: "dialog needs the authorisation key on this Mac"
         case .stopped: "Stopped"
         case .failed(let code): "dialog failed with exit code \(code)"
+        }
+    }
+}
+
+// MARK: - Notification routing
+
+/// How the unified app routes notifications. It is its own renderer for
+/// windows and for every notification, so there is no Dialog.app and no alert
+/// or banner helper app to start.
+enum ManagedNotificationRouting {
+    /// The app renders everything itself. This is a constant, not a setting:
+    /// the `UseManagedNativeNotifications` preference that once chose between
+    /// this app and a separate Dialog.app is no longer read.
+    static let appIsItsOwnRenderer = true
+
+    /// The style the app draws for a `--style` value given with
+    /// `--notification`. `banner` and `alert` are the app's own banner and
+    /// alert, and a style it does not know is shown as a banner. No style
+    /// stays empty: that is a native notification, which the app also sends.
+    static func style(_ style: String) -> String {
+        switch style {
+        case "": return ""
+        case "pseudo", "pseudo-banner", "pseudo-alert": return style
+        case "alert": return "pseudo-alert"
+        default: return "pseudo-banner"
         }
     }
 }

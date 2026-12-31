@@ -2,9 +2,11 @@ name: Release
 
 on:
   push:
+    # Only the fork's own date-stamped release names start a release. An
+    # upstream version tag such as v3.2.0 never matches.
     tags:
-      - 'v*'
-      - 'pilot-v*'
+      - 'v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9][0-9][0-9][0-9]'
+      - 'pilot-v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9][0-9][0-9][0-9]'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +16,36 @@ jobs:
   release:
     runs-on: xcode-27
     steps:
+      # Before anything is checked out or built: the ref must be one of the
+      # fork's date-stamped release tags. A branch, or a tag of any other
+      # shape, stops here.
+      - name: Refuse a ref that is not a fork release tag
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$GITHUB_REF_NAME" =~ ^(pilot-)?v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]]; then
+            echo "::error::Releases run only from a vYYYY.MM.DD.HHMM or pilot-vYYYY.MM.DD.HHMM tag."
+            exit 1
+          fi
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A release is cut from code that has been merged. The tagged commit must
+      # be reachable from the fork's default branch, fetched here by its full
+      # ref name; a tag on anything else stops before the build.
+      - name: Refuse a tag that is not on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$DEFAULT_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && "$DEFAULT_BRANCH" != *..* ]] || {
+            echo "::error::Unexpected default branch name."; exit 1; }
+          default_ref="refs/remotes/origin/$DEFAULT_BRANCH"
+          git fetch --quiet --no-tags origin "+refs/heads/$DEFAULT_BRANCH:$default_ref"
+          tagged=$(git rev-parse --verify -q "HEAD^{commit}")
+          if ! git merge-base --is-ancestor "$tagged" "$default_ref"; then
+            echo "::error::$GITHUB_REF_NAME names a commit that is not on $DEFAULT_BRANCH. Merge it first."
+            exit 1
+          fi
       # Every macOS job builds with Xcode 27, which the app icons need: an older
       # actool drops their light and dark appearances. The xcode-27 image ships
       # it; stop here if it is gone rather than build with another Xcode.
@@ -40,49 +71,51 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#pilot-}"
           version="${version#v}"
-          if [[ "$GITHUB_REF_NAME" == pilot-v* && ! "$version" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]]; then
-            echo "Expected pilot-vYYYY.MM.DD.HHMM, got $GITHUB_REF_NAME" >&2
+          # Fork releases are versioned by date and time, never semver. A tag
+          # of any other shape, such as an upstream release tag, is refused.
+          if [[ ! "$version" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]]; then
+            echo "Expected vYYYY.MM.DD.HHMM or pilot-vYYYY.MM.DD.HHMM, got $GITHUB_REF_NAME" >&2
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_OUTPUT"
 
-      # Info.plist pins CFBundleVersion to a fixed build number below upstream's,
-      # so the installer would skip this Dialog.app on a Mac that already has an
-      # upstream build. The tag's digits (2026.10.06.1522 -> 202610061522) give a
-      # build number that is higher than any upstream build and always increases.
-      - name: Build Dialog.app (unsigned)
-        env:
-          VERSION: ${{ steps.ver.outputs.VERSION }}
+      # Every release names the upstream swiftDialog release it is built on.
+      # .agents/upstream.json records it, and the upstream-sync skill updates it.
+      - name: Upstream reference
+        id: upstream
         run: |
           set -euo pipefail
-          xcodebuild -project dialog.xcodeproj -scheme "Dialog App Bundle" -configuration Release \
-            -derivedDataPath ./build -arch arm64 \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            build
-          build_number="${VERSION//[^0-9]/}"
-          [ -n "$build_number" ] || { echo "Run this from a version tag such as v2026.10.06.1522"; exit 1; }
-          plist=build/Build/Products/Release/Dialog.app/Contents/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$plist"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist" | grep -qx "$build_number"
+          # upstream-record refuses a repository, tag or sha outside a strict
+          # pattern, so nothing unexpected reaches a shell, the Info.plist or
+          # the release notes. The test proves crafted values are refused.
+          bash ManagedNotificationsDialog/Package/test-upstream-record.sh
+          bash ManagedNotificationsDialog/Package/test-sync.sh
+          tool=.agents/skills/upstream-sync/upstream-record
+          repository=$("$tool" repository)
+          tag=$("$tool" tag)
+          commit=$("$tool" commit)
+          echo "TAG=$tag" >> "$GITHUB_OUTPUT"
+          echo "LINE=Upstream: $repository $tag (${commit:0:7})" >> "$GITHUB_OUTPUT"
 
-      - name: Build the macOS 14 compatibility app
+      # One build, one executable. The Xcode project compiles the window, the
+      # command and the renderer into a single binary, and the Makefile makes
+      # it Contents/MacOS/managednotificationsdialog. No other app is built
+      # into the bundle. `make layout` fails if any other executable is there.
+      - name: Build Managed Notifications Dialog (unsigned)
         env:
           VERSION: ${{ steps.ver.outputs.VERSION }}
         run: |
           set -euo pipefail
-          make -C ManagedNotificationsDialog app VERSION="$VERSION" BUILD_DIR=build-compat
-
-      - name: Build the unified Managed Notifications Dialog app
-        env:
-          VERSION: ${{ steps.ver.outputs.VERSION }}
-        run: |
-          set -euo pipefail
+          [ -n "${VERSION//[^0-9]/}" ] || { echo "Run this from a version tag such as v2026.10.06.1522"; exit 1; }
           xcodebuild -project dialog.xcodeproj -scheme "Dialog App Bundle" -configuration Release \
             -derivedDataPath ./build-unified -arch arm64 \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
             OTHER_SWIFT_FLAGS='$(inherited) -DUNIFIED_MANAGED_DIALOG' build
-          make -C ManagedNotificationsDialog app VERSION="$VERSION" \
+          make -C ManagedNotificationsDialog app layout VERSION="$VERSION" \
             RENDERER_APP="$PWD/build-unified/Build/Products/Release/Dialog.app"
+
+      - name: Test the package scripts against a scratch root
+        run: bash ManagedNotificationsDialog/Package/test-scripts.sh
 
       - name: Build unsigned package
         env:
@@ -91,86 +124,20 @@ jobs:
           set -euo pipefail
           rm -rf "$PWD/pkg" artifacts
           mkdir -p artifacts
-          for variant in unified compat; do
-          root="$PWD/pkg/$variant/root"; scripts="$PWD/pkg/$variant/scripts"
-          prefix=SwiftDialog
+          root="$PWD/pkg/root"; scripts="$PWD/pkg/scripts"; work="$PWD/pkg"
           receipt=au.csiro.dialogcli
-          build_dir=build
-          minimum=15
-          if [ "$variant" = compat ]; then
-            prefix=SwiftDialogLegacy
-            receipt=au.csiro.dialogcli.compat
-            build_dir=build-compat
-            minimum=14
-          fi
-          mkdir -p "$root/Library/Application Support/Dialog" "$root/Applications/Utilities" "$scripts"
-          cp -R build/Build/Products/Release/Dialog.app "$root/Library/Application Support/Dialog/Dialog.app"
+          # The payload is the app and the file that puts its executable on
+          # PATH. Nothing else is installed: no link, no second bundle.
+          mkdir -p "$root/Applications/Utilities" "$root/etc/paths.d" "$scripts"
           managed="Applications/Utilities/Managed Notifications Dialog.app"
-          cp -R "ManagedNotificationsDialog/$build_dir/pkg-root/$managed" "$root/$managed"
-          printf '#!/bin/bash\nminimum=%s\n' "$minimum" > "$scripts/preinstall"
-          cat >> "$scripts/preinstall" <<'PRE'
-          current=$(/usr/bin/sw_vers -productVersion)
-          if [ "${current%%.*}" -lt "$minimum" ]; then
-            echo "This package requires macOS ${minimum} or later; this Mac runs ${current}." >&2
-            exit 1
-          fi
-          exit 0
-          PRE
-          printf '#!/bin/bash\nreceipt=%s\n' "$receipt" > "$scripts/postinstall"
-          cat >> "$scripts/postinstall" <<'POST'
-          target="${3%/}"
-          mkdir -p "$target/usr/local/bin" || exit 1
-          ln -sfh "/Applications/Utilities/Managed Notifications Dialog.app/Contents/MacOS/managednotificationsdialog" \
-            "$target/usr/local/bin/dialog" || exit 1
-          # dialog's root log folder belongs to root alone: root:wheel 0755, files 0644.
-          # dialog run as a user logs to ~/Library/Logs/Managed Notifications instead.
-          # A symlink or anything other than a real folder at either level is refused.
-          # Earlier builds made the folder world-writable (1777) and its files 0666: each
-          # folder level is made root's before anything inside it is read, so nothing
-          # can be swapped in mid-walk, then symlinks, hard-linked files and anything
-          # else that is not a plain file are removed and the files reset to 0644.
-          logs_parent="$target/Library/Managed Notifications"
-          logs="${logs_parent}/logs"
-          logs_ok=1
-          for dir in "${logs_parent}" "${logs}"; do
-            if [ -L "${dir}" ] || { [ -e "${dir}" ] && [ ! -d "${dir}" ]; }; then
-              echo "Refusing ${dir}: it is not a real folder."
-              logs_ok=0
-              break
-            fi
-            /bin/mkdir -p -m 755 "${dir}"
-            /usr/sbin/chown -h root:wheel "${dir}"
-            /bin/chmod -h 755 "${dir}"
-          done
-          if [ "${logs_ok}" = 1 ]; then
-            for depth in 1 2; do
-              /usr/bin/find -x "${logs}" -mindepth "${depth}" -maxdepth "${depth}" -type d \
-                -exec /usr/sbin/chown -h root:wheel {} + -exec /bin/chmod -h 755 {} +
-            done
-            /usr/bin/find -x "${logs}" -mindepth 1 -maxdepth 3 \
-              \( -type l -o \( -type f -links +1 \) -o \( ! -type f ! -type d \) \) -delete
-            /usr/bin/find -x "${logs}" -mindepth 1 -maxdepth 3 -type f \
-              -exec /usr/sbin/chown -h root:wheel {} + -exec /bin/chmod -h 644 {} +
-          fi
-          if [ -z "$target" ]; then
-            gui="/Applications/Utilities/Managed Notifications Dialog.app"
-            /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister "$gui" 2>/dev/null || true
-          fi
-          # The window used to ship in its own package. This package now owns the
-          # app, so drop that receipt rather than leave two packages claiming it.
-          /usr/sbin/pkgutil --volume "${target:-/}" --pkg-info au.csiro.dialog.gui >/dev/null 2>&1 && \
-            /usr/sbin/pkgutil --volume "${target:-/}" --forget au.csiro.dialog.gui >/dev/null 2>&1
-          # Keep a compatibility install from satisfying the unified receipt
-          # when the Mac later upgrades to a supported OS.
-          if [ "$receipt" = au.csiro.dialogcli ]; then
-            /usr/sbin/pkgutil --volume "${target:-/}" --pkg-info au.csiro.dialogcli.compat >/dev/null 2>&1 && \
-              /usr/sbin/pkgutil --volume "${target:-/}" --forget au.csiro.dialogcli.compat >/dev/null 2>&1
-          fi
-          exit 0
-          POST
+          cp -R "ManagedNotificationsDialog/build/pkg-root/$managed" "$root/$managed"
+          printf '%s\n' "/$managed/Contents/MacOS" > "$root/etc/paths.d/dialog"
+          chmod 644 "$root/etc/paths.d/dialog"
+          cp ManagedNotificationsDialog/Package/Scripts/preinstall ManagedNotificationsDialog/Package/Scripts/postinstall "$scripts/"
           chmod 755 "$scripts/preinstall" "$scripts/postinstall"
+          bash -n "$scripts/preinstall"
+          bash -n "$scripts/postinstall"
           # Install the app even over a newer bundle so rollbacks still work.
-          work="$PWD/pkg/$variant"
           pkgbuild --analyze --root "$root" "$work/component.plist"
           i=0
           while plutil -extract "$i" xml1 -o /dev/null "$work/component.plist" 2>/dev/null; do
@@ -187,19 +154,58 @@ jobs:
             <title>swiftDialog</title>
             <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
             <volume-check>
-              <allowed-os-versions><os-version min="$minimum.0"/></allowed-os-versions>
+              <allowed-os-versions><os-version min="15.0"/></allowed-os-versions>
             </volume-check>
             <choices-outline><line choice="dialog"/></choices-outline>
             <choice id="dialog" visible="false"><pkg-ref id="$receipt"/></choice>
             <pkg-ref id="$receipt" version="$VERSION">SwiftDialog-component.pkg</pkg-ref>
           </installer-gui-script>
           DIST
-          package="artifacts/$prefix-$VERSION.pkg"
+          package="artifacts/SwiftDialog-$VERSION.pkg"
           productbuild --distribution "$work/Distribution" --package-path "$work" "$package"
-          app_executable=$(pkgutil --payload-files "$package" | grep -F "$managed/Contents/MacOS/")
+          # The package installs the app and the PATH file, and nothing else.
+          payload=$(pkgutil --payload-files "$package")
+          app_executable=$(printf '%s\n' "$payload" | grep -F "./$managed/Contents/MacOS/")
           test "$app_executable" = "./$managed/Contents/MacOS/managednotificationsdialog"
+          outside=$(printf '%s\n' "$payload" | grep -v -x -e '\.' -e '\./Applications' -e '\./Applications/Utilities' \
+            -e '\./etc' -e '\./etc/paths\.d' -e '\./etc/paths\.d/dialog' | grep -v -F "./$managed" || true)
+          if [ -n "$outside" ]; then
+            echo "::error::The package installs files outside the app:"; printf '%s\n' "$outside"; exit 1
+          fi
+          # One app, one executable: nothing nested, no helpers, no second command.
+          nested=$(printf '%s\n' "$payload" | grep -F "./$managed/" | cut -c "$((${#managed} + 4))-" | grep -E '\.app(/|$)|/Contents/Helpers(/|$)|/Contents/MacOS/dialogcli$' || true)
+          if [ -n "$nested" ]; then
+            echo "::error::The app carries another app, a helper or a second command:"; printf '%s\n' "$nested"; exit 1
+          fi
+          extra=$(find "$root" -type f ! -path "$root/$managed/Contents/MacOS/managednotificationsdialog" -print0 | \
+            xargs -0 file | grep -E 'Mach-O.* executable' || true)
+          if [ -n "$extra" ]; then
+            echo "::error::The package carries executables other than managednotificationsdialog:"; printf '%s\n' "$extra"; exit 1
+          fi
+          test "$(cat "$root/etc/paths.d/dialog")" = "/$managed/Contents/MacOS"
           shasum -a 256 "$package" > "$package.sha256"
-          done
+
+      - name: Write the release notes
+        env:
+          UPSTREAM_LINE: ${{ steps.upstream.outputs.LINE }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.TAG }}
+        run: |
+          set -euo pipefail
+          plist="pkg/root/Applications/Utilities/Managed Notifications Dialog.app/Contents/Info.plist"
+          test "$(/usr/bin/plutil -extract UpstreamVersion raw -o - "$plist")" = "$UPSTREAM_TAG"
+          {
+            printf '%s\n\n' "$UPSTREAM_LINE"
+            cat <<'NOTES'
+          The unsigned SwiftDialog package is for macOS 15 and later.
+          It installs only Managed Notifications Dialog.app and /etc/paths.d/dialog, which
+          puts `managednotificationsdialog` on PATH. The app holds one executable and no
+          other app: it shows every dialog and notification itself, so notifications are
+          filed under au.csiro.dialog.gui. Upgrading removes the old /usr/local/bin/dialog
+          link and the separate Dialog.app.
+          Sign and notarize the package with your Developer ID before deployment.
+          NOTES
+          } > artifacts/release-notes.md
+          head -1 artifacts/release-notes.md | grep -q '^Upstream: '
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -207,12 +213,7 @@ jobs:
           prerelease: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'true' || '' }}
           make_latest: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'false' || '' }}
           name: swiftDialog ${{ steps.ver.outputs.VERSION }}
-          body: |
-            The unsigned SwiftDialog package includes the unified app for macOS 15 and later.
-            SwiftDialogLegacy keeps the previous layout for macOS 14.
-            Sign and notarize the package with your Developer ID before deployment.
+          body_path: artifacts/release-notes.md
           files: |
             artifacts/SwiftDialog-${{ steps.ver.outputs.VERSION }}.pkg
             artifacts/SwiftDialog-${{ steps.ver.outputs.VERSION }}.pkg.sha256
-            artifacts/SwiftDialogLegacy-${{ steps.ver.outputs.VERSION }}.pkg
-            artifacts/SwiftDialogLegacy-${{ steps.ver.outputs.VERSION }}.pkg.sha256

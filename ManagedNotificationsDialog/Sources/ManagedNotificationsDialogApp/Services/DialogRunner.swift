@@ -36,12 +36,9 @@ final class DialogRunner {
         outputLines.last { $0.level == .info || $0.level == .header }?.text
     }
 
+    /// The running app's own executable: given arguments, it is the dialog command.
     private var executable: String {
-#if UNIFIED_MANAGED_DIALOG
-        Bundle.main.executableURL?.path ?? DialogConstants.commandPath
-#else
-        DialogConstants.commandPath
-#endif
+        DialogConstants.commandPath()
     }
 
     var commandInstalled: Bool {

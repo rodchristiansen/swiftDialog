@@ -171,3 +171,58 @@ private struct FakePreferences: PreferenceSource {
         #expect(LogSessionStore.sessions(system: missing, user: missing + "-user").isEmpty)
     }
 }
+
+@Suite struct InstallLayoutTests {
+    private let app = URL(fileURLWithPath: "/Applications/Utilities/Managed Notifications Dialog.app")
+
+    @Test func theCommandIsTheAppsOwnExecutable() {
+        #expect(DialogConstants.commandName == "managednotificationsdialog")
+        #expect(DialogConstants.commandDirectory(inApp: app) == app.path + "/Contents/MacOS")
+        #expect(DialogConstants.pathsFile == "/etc/paths.d/dialog")
+        #expect(DialogConstants.commandPath() == Bundle.main.executableURL?.path)
+    }
+
+    @Test func theVersionShownIsTheAppsOwn() {
+        let info: [String: Any] = ["CFBundleShortVersionString": "2026.10.06", "CFBundleVersion": "1342"]
+        #expect(InstalledDialog.version(of: info) == "2026.10.06 (1342)")
+        #expect(InstalledDialog.version(of: ["CFBundleShortVersionString": "2026.10.06"]) == "2026.10.06")
+        #expect(InstalledDialog.version(of: nil) == nil)
+    }
+
+    @Test func pathsFileIsReadLineByLine() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("paths-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("dialog").path
+        let wanted = DialogConstants.commandDirectory(inApp: app)
+
+        #expect(!InstalledDialog.pathsFileNames(wanted, in: file))
+        try (wanted + "\n").write(toFile: file, atomically: true, encoding: .utf8)
+        #expect(InstalledDialog.pathsFileNames(wanted, in: file))
+        try "/usr/local/bin\n".write(toFile: file, atomically: true, encoding: .utf8)
+        #expect(!InstalledDialog.pathsFileNames(wanted, in: file))
+    }
+}
+
+@Suite struct NotificationRoutingTests {
+    @Test func theAppIsItsOwnRenderer() {
+        #expect(ManagedNotificationRouting.appIsItsOwnRenderer)
+    }
+
+    @Test func bannerAndAlertAreTheAppsOwn() {
+        #expect(ManagedNotificationRouting.style("banner") == "pseudo-banner")
+        #expect(ManagedNotificationRouting.style("alert") == "pseudo-alert")
+        #expect(ManagedNotificationRouting.style("pseudo") == "pseudo")
+        #expect(ManagedNotificationRouting.style("pseudo-alert") == "pseudo-alert")
+    }
+
+    @Test func anUnknownStyleIsABanner() {
+        #expect(ManagedNotificationRouting.style("mini") == "pseudo-banner")
+        #expect(ManagedNotificationRouting.style("nonsense") == "pseudo-banner")
+    }
+
+    @Test func noStyleStaysANativeNotification() {
+        #expect(ManagedNotificationRouting.style("") == "")
+    }
+}

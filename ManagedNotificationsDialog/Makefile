@@ -4,8 +4,13 @@
 # Builds the app bundle. It ships inside the SwiftDialog package, which the
 # release workflow assembles, so there is no package of its own. With
 # SIGNING_IDENTITY_APP set it signs the bundle; without it the bundle is left
-# unsigned, as the public release does. The app runs the installed `dialog` as
-# the signed-in user, so there is no privileged helper to install.
+# unsigned, as the public release does. The app runs dialog as the signed-in
+# user, so there is no privileged helper to install.
+#
+# RENDERER_APP is required: the Dialog.app the Xcode project builds with
+# -DUNIFIED_MANAGED_DIALOG. Its executable is the window, the command and the
+# renderer in one, and becomes Contents/MacOS/managednotificationsdialog, the
+# only executable in the bundle. No other app is nested inside.
 #
 
 -include .env
@@ -16,15 +21,19 @@ VERSION := $(or $(VERSION),$(shell date '+%Y.%m.%d.%H%M'))
 MARKETING_VERSION := $(shell echo $(VERSION) | sed 's/\.[^.]*$$//')
 BUILD_NUMBER := $(shell echo $(VERSION) | sed 's/.*\.//')
 
+# The upstream swiftDialog release this fork contains is stamped into
+# Info.plist as UpstreamVersion, beside the fork's own date-based version.
+# UPSTREAM_RECORD_TOOL reads it from .agents/upstream.json and refuses any value
+# outside a strict pattern. Recipes take the tag from that tool into a shell
+# variable; make never expands it into recipe text.
+UPSTREAM_RECORD_TOOL = ../.agents/skills/upstream-sync/upstream-record
+
 BUILD_DIR = build
 PKG_ROOT = $(BUILD_DIR)/pkg-root
 APP_BUNDLE_PATH = Applications/Utilities/Managed Notifications Dialog.app
 APP_CONTENTS = $(PKG_ROOT)/$(APP_BUNDLE_PATH)/Contents
 GUI_BINARY_NAME = managednotificationsdialog
 APP_IDENTIFIER = au.csiro.dialog.gui
-
-# The output path differs between toolchains, so ask SwiftPM for it.
-SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --show-bin-path)
 
 # The app icon is an Icon Composer bundle. actool compiles it into Assets.car,
 # which holds the macOS 26 icon with its light and dark appearances, and a
@@ -35,7 +44,7 @@ ICON_NAME = ManagedNotificationsDialog
 ICON_SOURCE = Resources/$(ICON_NAME).icon
 ICON_BUILD_DIR = $(BUILD_DIR)/actool-out
 
-.PHONY: all build test icon app verify clean
+.PHONY: all build test icon app verify layout clean
 
 all: app
 
@@ -45,16 +54,10 @@ all: app
 SDK_VERSION := $(shell xcrun --show-sdk-version)
 # The version is stamped after linking with vtool, because linker flags passed
 # through some SwiftPM builds reach clang without -Xlinker on some Xcodes.
-ifeq ($(RENDERER_APP),)
-DEPLOYMENT_TARGET = 14.0
-APP_BUILD = build
-APP_SOURCE_BINARY = $(SWIFT_BUILD_DIR)/managednotificationsdialog
-else
 DEPLOYMENT_TARGET = 15.0
 APP_SOURCE_BINARY = $(RENDERER_APP)/Contents/MacOS/Dialog
 # Compile the Managed icon and the renderer's colours into the same Assets.car.
 RENDERER_ASSETS = ../dialog/Assets.xcassets
-endif
 
 build:
 	swift build -c release --arch arm64
@@ -91,13 +94,13 @@ icon:
 		cp "$(ICON_BUILD_DIR)/$$out" "$(APP_CONTENTS)/Resources/$$out"; \
 	done
 
-app: $(APP_BUILD)
+app:
+	@test -x "$(APP_SOURCE_BINARY)" || { \
+		echo "error: set RENDERER_APP to the Dialog.app built with -DUNIFIED_MANAGED_DIALOG" >&2; exit 1; }
 	@rm -rf "$(PKG_ROOT)"
 	@mkdir -p "$(APP_CONTENTS)/MacOS" "$(APP_CONTENTS)/Resources"
-ifneq ($(RENDERER_APP),)
 	@vtool -show-build "$(APP_SOURCE_BINARY)" | grep -Eq 'minos +15[.]0$$'
 	@ditto "$(RENDERER_APP)/Contents/Resources" "$(APP_CONTENTS)/Resources"
-endif
 	@cp "$(APP_SOURCE_BINARY)" "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)"
 	@test "$$(lipo -archs "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)")" = arm64
 	@chmod 755 "$(APP_CONTENTS)/MacOS/"*
@@ -109,6 +112,8 @@ endif
 	     -e 's/{{BUILD_NUMBER}}/$(BUILD_NUMBER)/g' \
 	     -e 's/{{DEPLOYMENT_TARGET}}/$(DEPLOYMENT_TARGET)/g' \
 	     packaging/resources/Info.plist.template > "$(APP_CONTENTS)/Info.plist"
+	@upstream_tag=$$("$(UPSTREAM_RECORD_TOOL)" tag) || { echo "error: the upstream record was refused" >&2; exit 1; }; \
+	/usr/bin/plutil -insert UpstreamVersion -string "$$upstream_tag" "$(APP_CONTENTS)/Info.plist"
 	@$(MAKE) --no-print-directory icon
 ifneq ($(SIGNING_IDENTITY_APP),)
 	@codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp \
@@ -120,6 +125,23 @@ endif
 
 verify:
 	@codesign --verify --strict --verbose=2 "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
+
+# managednotificationsdialog is the only executable in the bundle: no second
+# command, no nested app, no helper. Frameworks and dylibs are not executables
+# and are allowed.
+layout:
+	@test "$$(ls "$(APP_CONTENTS)/MacOS")" = "$(GUI_BINARY_NAME)" || { \
+		echo "error: Contents/MacOS holds more than $(GUI_BINARY_NAME)" >&2; exit 1; }
+	@nested=$$(find "$(APP_CONTENTS)" -name '*.app'); \
+	[ -z "$$nested" ] || { echo "error: apps nested in the bundle:" >&2; echo "$$nested" >&2; exit 1; }
+	@[ ! -e "$(APP_CONTENTS)/Helpers" ] || { echo "error: the bundle has a Contents/Helpers folder" >&2; exit 1; }
+	@extra=$$(find "$(APP_CONTENTS)" -type f ! -path "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)" -print0 | \
+		xargs -0 file | grep -E 'Mach-O.* executable' || true); \
+	[ -z "$$extra" ] || { echo "error: executables other than $(GUI_BINARY_NAME):" >&2; echo "$$extra" >&2; exit 1; }
+	@upstream_tag=$$("$(UPSTREAM_RECORD_TOOL)" tag) || { echo "error: the upstream record was refused" >&2; exit 1; }; \
+	stamped=$$(/usr/bin/plutil -extract UpstreamVersion raw -o - "$(APP_CONTENTS)/Info.plist") || stamped=""; \
+	[ "$$stamped" = "$$upstream_tag" ] || { echo "error: Info.plist does not carry the recorded upstream tag" >&2; exit 1; }; \
+	echo "Bundle layout is correct: one executable, upstream $$upstream_tag"
 
 clean:
 	@rm -rf $(BUILD_DIR) .build
