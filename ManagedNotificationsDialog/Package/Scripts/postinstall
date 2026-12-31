@@ -11,12 +11,35 @@ app="/Applications/Utilities/Managed Notifications Dialog.app"
 dialog_root="${target}/Library/Application Support/Dialog"
 
 # PATH entry. The payload carries the same file; writing it here repairs one
-# that was edited or removed.
-paths_dir="${target}/etc/paths.d"
-/bin/mkdir -p "${paths_dir}" || exit 1
-printf '%s\n' "${app}/Contents/MacOS" > "${paths_dir}/dialog" || exit 1
-/usr/sbin/chown root:wheel "${paths_dir}/dialog" 2>/dev/null
-/bin/chmod 644 "${paths_dir}/dialog"
+# that was edited or removed. On macOS /etc is the system's link to
+# private/etc, so the real folder is used. Any other link, or anything that is
+# not a folder, on the way to paths.d is refused. The line is written to a new
+# temporary file and moved into place, so whatever sits at the entry's name,
+# a link included, is replaced and never written through.
+etc_parent="${target}"
+if [ -L "${target}/etc" ]; then
+  if [ "$(/usr/bin/readlink "${target}/etc")" != "private/etc" ]; then
+    echo "Refusing ${target}/etc: it is a link that is not the system's." >&2
+    exit 1
+  fi
+  etc_parent="${target}/private"
+fi
+paths_dir="${etc_parent}/etc/paths.d"
+for dir in "${etc_parent}" "${etc_parent}/etc" "${paths_dir}"; do
+  [ -n "${dir}" ] || continue
+  if [ -L "${dir}" ] || { [ -e "${dir}" ] && [ ! -d "${dir}" ]; }; then
+    echo "Refusing ${dir}: it is not a real folder." >&2
+    exit 1
+  fi
+  if [ ! -d "${dir}" ]; then
+    /bin/mkdir -m 755 "${dir}" || exit 1
+  fi
+done
+paths_tmp=$(/usr/bin/mktemp "${paths_dir}/.dialog.XXXXXX") || exit 1
+printf '%s\n' "${app}/Contents/MacOS" > "${paths_tmp}" || { /bin/rm -f "${paths_tmp}"; exit 1; }
+/usr/sbin/chown root:wheel "${paths_tmp}" 2>/dev/null
+/bin/chmod 644 "${paths_tmp}"
+/bin/mv -f "${paths_tmp}" "${paths_dir}/dialog" || { /bin/rm -f "${paths_tmp}"; exit 1; }
 
 # Older builds put a `dialog` command in /usr/local/bin: a link into Dialog.app
 # or into this app, and before that a short wrapper script that started

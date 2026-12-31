@@ -107,6 +107,43 @@ ln -s "$root/elsewhere" "$root/Library/Application Support/Dialog"
 check "symlinked-support: postinstall exits 0" run_postinstall "$root"
 check "symlinked-support: nothing behind the link is removed" test -d "$root/elsewhere/Dialog.app"
 
+# A link planted at the paths.d entry's name is replaced, not written through.
+root=$(new_root planted-entry none)
+mkdir -p "$root/etc/paths.d"
+echo "untouched" > "$root/victim"
+ln -s "$root/victim" "$root/etc/paths.d/dialog"
+check "planted-entry: postinstall exits 0" run_postinstall "$root"
+check "planted-entry: the link's target is not written" test "$(cat "$root/victim")" = untouched
+check "planted-entry: the entry is now a plain file" bash -c '[ -f "$1" ] && [ ! -L "$1" ]' _ "$root/etc/paths.d/dialog"
+check "planted-entry: paths.d names the app's MacOS folder" \
+  test "$(cat "$root/etc/paths.d/dialog")" = "$app/Contents/MacOS"
+check "planted-entry: no temporary file is left" test "$(ls -A "$root/etc/paths.d")" = dialog
+
+# A paths.d that is itself a link is refused, and nothing is written behind it.
+root=$(new_root planted-folder none)
+mkdir -p "$root/etc" "$root/elsewhere-paths"
+ln -s "$root/elsewhere-paths" "$root/etc/paths.d"
+refuse_run() { ! run_postinstall "$1"; }
+check "planted-folder: postinstall refuses" refuse_run "$root"
+check "planted-folder: nothing is written behind the link" test -z "$(ls -A "$root/elsewhere-paths")"
+
+# An etc that is a link to somewhere other than private/etc is refused.
+root=$(new_root planted-etc none)
+mkdir -p "$root/other-etc/paths.d"
+ln -s other-etc "$root/etc"
+check "planted-etc: postinstall refuses" refuse_run "$root"
+check "planted-etc: nothing is written behind the link" test -z "$(ls -A "$root/other-etc/paths.d")"
+
+# The layout a real Mac has: etc is the system's link to private/etc.
+root=$(new_root system-etc none)
+mkdir -p "$root/private/etc"
+ln -s private/etc "$root/etc"
+check "system-etc: postinstall exits 0" run_postinstall "$root"
+check "system-etc: the file is written in the real folder" \
+  test "$(cat "$root/private/etc/paths.d/dialog")" = "$app/Contents/MacOS"
+check "system-etc: it reads the same through /etc" \
+  test "$(cat "$root/etc/paths.d/dialog")" = "$app/Contents/MacOS"
+
 # The gate is macOS 15, and no install script creates a link.
 check "preinstall requires macOS 15" grep -q -x 'minimum=15' "$scripts/preinstall"
 check "postinstall creates no link" bash -c '! grep -Eq "(^|[^a-z])ln( |$)" "$1"' _ "$scripts/postinstall"
